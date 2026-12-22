@@ -6,6 +6,9 @@
  *   node tools/capture.mjs stills --size 1920x1080 --at 1,3,5,7,idle:9,exit:0.5 --out shots
  *   node tools/capture.mjs record --size 1280x720 --fps 30 --idle 7 --out docs/media/preview.mp4
  *
+ * record takes --cues drip:1.5,arc:4.6 to place idle events by hand (seconds into
+ * the idle phase); without it they fall wherever the seed puts them.
+ *
  * Moments: a number is seconds into the opening, idle:n is n seconds after it has
  * finished, hover:n is n seconds of pointing at the control, exit:n is n seconds
  * after the click. They must be given in that order.
@@ -106,8 +109,11 @@ if (mode === 'stills') {
     await shot(join(dir, `f${String(n++).padStart(5, '0')}.jpg`));
     if (n % 30 === 0) console.log(`${(n / fps).toFixed(1)} s, ${((Date.now() - t0) / 1000 / 60).toFixed(1)} min elapsed`);
   };
+  const cues = String(opt.cues ?? '').split(',').filter(Boolean).map((c) => [c.split(':')[0], Math.round((7 + Number(c.split(':')[1])) * fps)]);
+  if (cues.length) await page.evaluate(() => (window.xaos.events.poll = () => {}));
   for (let i = 0; i < Math.round((7 + idle) * fps); i++) {
-    if (i === Math.round((7 + idle - 2.2) * fps)) await hover(true);
+    if (i === Math.round((7 + idle - 2.4) * fps)) await hover(true);
+    for (const [kind, at] of cues) if (at === i) await page.evaluate((k) => window.xaos.happen({ kind: k, force: 0.7, seed: 0.2 }), kind);
     await frame();
   }
   await page.evaluate(() => window.xaos.enter());

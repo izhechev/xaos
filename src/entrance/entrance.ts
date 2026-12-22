@@ -166,7 +166,10 @@ export class Entrance {
     for (const n of ['pointerdown', 'keydown', 'touchend'] as const) addEventListener(n, () => this.wake(), { signal: this.abort.signal, passive: true });
     r.domElement.addEventListener('webglcontextlost', (e) => e.preventDefault(), { signal: this.abort.signal });
 
-    void this.workshop.sound().then((b) => (this.bank = b));
+    void this.workshop.sound().then((b) => {
+      this.bank = b;
+      this.tune();
+    });
     this.ready = this.build();
     if (o.autoplay !== false) {
       this.last = performance.now();
@@ -613,19 +616,24 @@ export class Entrance {
 
   /* -------------------------------------------------------------- housekeeping */
 
+  /** Any gesture. The context has to be opened inside it; the sounds may still be on their way. */
   private wake(): void {
-    if (this.live || !this.bank || this.o.autoplay === false) {
-      if (this.live?.state === 'suspended') void this.live.resume();
-      return;
+    if (this.o.autoplay === false) return;
+    if (!this.live) {
+      try {
+        this.live = new AudioContext({ latencyHint: 'interactive' });
+      } catch {
+        return;
+      }
     }
-    try {
-      this.live = new AudioContext({ latencyHint: 'interactive' });
-      void this.live.resume();
-      this.audio = new EntranceAudio(this.live, this.bank);
-      this.audio.start(this.live.currentTime + 0.02);
-    } catch {
-      this.audio = null;
-    }
+    if (this.live.state === 'suspended') void this.live.resume();
+    this.tune();
+  }
+
+  private tune(): void {
+    if (this.audio || !this.live || !this.bank || this.disposed) return;
+    this.audio = new EntranceAudio(this.live, this.bank);
+    this.audio.start(this.live.currentTime + 0.02);
   }
 
   private visibility(): void {
