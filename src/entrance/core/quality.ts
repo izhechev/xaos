@@ -136,10 +136,15 @@ export function pickQuality(renderer: WebGLRenderer, wanted: Tier | 'auto'): Qua
   return q;
 }
 
+/** Pixels per side given up or taken back in one go. */
+const DOWN = 0.86;
+const FAR_DOWN = 0.72;
+const UP = 1.12;
+
 /**
  * Keeps the frame rate by giving up pixels, never effects. Drops fast when frames
- * run long, climbs back carefully after a calm stretch, and leaves the picture alone
- * where fewer pixels turn out not to help.
+ * run long, climbs while they do not, and leaves the picture alone where fewer
+ * pixels turn out not to help.
  */
 export class Governor {
   scale = 1;
@@ -148,7 +153,8 @@ export class Governor {
   private sum = 0;
   private n = 0;
   private calm = 0;
-  private raised = false;
+  /** Where the last climb started, until it has proven itself. */
+  private foothold = 0;
   /** Frame time and scale before the last big drop, to see whether it was any use. */
   private before: { ms: number; scale: number } | null = null;
   private fixed = false;
@@ -158,11 +164,11 @@ export class Governor {
   }
 
   /**
-   * Starts from a measured frame time instead of waiting for frames to run late.
-   * 12 of the 16.7 ms, because the flight through the fragments costs a third more.
+   * A first guess from a measured frame time. Only a guess: a GPU that was idle a
+   * moment ago is still running at a fraction of its clock, so never start very low.
    */
   aim(ms: number): boolean {
-    const s = Math.min(1, Math.max(this.min, Math.sqrt(12 / ms)));
+    const s = Math.min(1, Math.max(this.min, 0.7, Math.sqrt(14 / ms)));
     if (s > 0.96) return false;
     this.scale = s;
     return true;
@@ -177,32 +183,35 @@ export class Governor {
     const avg = this.sum / this.n;
     this.sum = 0;
     this.n = 0;
-    const { before } = this;
+    const { before, foothold, scale } = this;
     this.before = null;
+    this.foothold = 0;
     if (before && avg > before.ms * 0.9) {
       // Half the pixels and no faster: the system is holding frames back, as phones do to save power.
       this.scale = before.scale;
       this.fixed = true;
       return true;
     }
-    if (avg > 19.5 && this.scale > this.min) {
-      const from = this.scale;
-      this.scale = Math.max(this.min, from * (avg > 30 ? 0.72 : 0.86));
-      if (avg > 30 && this.scale < from * 0.8) this.before = { ms: avg, scale: from };
-      // Went up a step too far: this is as good as it gets here.
-      if (this.raised) this.ceiling = this.scale;
-      this.raised = false;
+    if (avg > 19.5 && foothold) {
+      // One step too far. Settle a step below what still worked: the screen's rhythm hides how close that was.
+      this.scale = this.ceiling = Math.max(this.min, foothold / UP);
       this.calm = 0;
       return true;
     }
-    if (avg >= 17.4 || this.scale >= this.ceiling) {
+    if (avg > 19.5 && scale > this.min) {
+      this.scale = Math.max(this.min, scale * (avg > 30 ? FAR_DOWN : DOWN));
+      if (avg > 30 && this.scale < scale * 0.8) this.before = { ms: avg, scale };
+      this.calm = 0;
+      return true;
+    }
+    if (avg >= 17.4 || scale >= this.ceiling) {
       this.calm = 0;
       return false;
     }
-    if (++this.calm < 8) return false;
+    if (++this.calm < 2) return false;
     this.calm = 0;
-    this.raised = true;
-    this.scale = Math.min(this.ceiling, this.scale * 1.12);
+    this.foothold = scale;
+    this.scale = Math.min(this.ceiling, scale * UP);
     return true;
   }
 
@@ -210,5 +219,6 @@ export class Governor {
     this.sum = 0;
     this.n = 0;
     this.before = null;
+    this.foothold = 0;
   }
 }

@@ -123,6 +123,8 @@ export class Entrance {
   private rippleIndex = 0;
   private drop: { at: number; tip: Vector3; from: Vector3; size: number } | null = null;
   private relight = -1;
+  /** Further reduction of the resolution while everything moves. */
+  private thin = 1;
   /** Seconds since the garage was allowed to show. */
   private shown = 0;
   private raf = 0;
@@ -161,14 +163,21 @@ export class Entrance {
     this.control = new EnterControl(this.root, () => this.enter());
     this.pointer = new Pointer(this.root);
     this.resize();
-    addEventListener('resize', () => this.resize(), { signal: this.abort.signal });
+    addEventListener(
+      'resize',
+      () => {
+        this.resize();
+        if (this.phase !== 'dark' && !this.lost) this.draw();
+      },
+      { signal: this.abort.signal },
+    );
     document.addEventListener('visibilitychange', () => this.visibility(), { signal: this.abort.signal });
     // Browsers allow sound only after a gesture: the first one anywhere wakes the room.
     for (const n of ['pointerdown', 'keydown', 'touchend'] as const) addEventListener(n, () => this.wake(), { signal: this.abort.signal, passive: true });
     r.domElement.addEventListener('webglcontextlost', (e) => this.lose(e), { signal: this.abort.signal });
     r.domElement.addEventListener('webglcontextrestored', () => this.recover(), { signal: this.abort.signal });
 
-    this.ready = this.build();
+    this.ready = this.attempt();
     // Second in the worker's queue: nobody can hear it before they have clicked.
     void this.workshop.sound().then((b) => {
       this.bank = b;
@@ -248,7 +257,21 @@ export class Entrance {
     this.phase = 'forging';
     this.idle = 0;
     this.t = 0;
-    void this.build();
+    void this.attempt();
+  }
+
+  /** Whatever happens to the picture, the way in has to appear. */
+  private async attempt(): Promise<void> {
+    try {
+      await this.build();
+    } catch (e) {
+      if (this.disposed) return;
+      console.error('XAOS: could not build the garage.', e);
+      this.builds++;
+      if (this.world) this.scene.remove(this.world.garage.root);
+      this.world = null;
+      this.start();
+    }
   }
 
   /**
@@ -381,7 +404,7 @@ export class Entrance {
     let best = Infinity;
     // A GPU that has been idling needs a moment to wake up: take the best of a few.
     do best = Math.min(best, time(3));
-    while (performance.now() - t < 100);
+    while (performance.now() - t < 160);
     if (this.governor.aim(best)) this.resize();
   }
 
@@ -416,8 +439,9 @@ export class Entrance {
     if (ms < 9.5) return;
     this.last = now;
     // After a hiccup, carry on where we were. Except during the exit, which has to keep up with its sound.
-    this.step(Math.min(ms, this.phase === 'leaving' ? 500 : 60) / 1000);
+    // Resizing wipes the canvas, so it has to come before the frame is drawn.
     if (this.phase !== 'forging' && this.governor.sample(ms)) this.resize();
+    this.step(Math.min(ms, this.phase === 'leaving' ? 500 : 60) / 1000);
   };
 
   /** Advances the scene by dt seconds and draws it. */
@@ -713,6 +737,12 @@ export class Entrance {
     this.world?.debris.setDrop(null);
     this.control.show(0);
     this.cues.push({ t: this.clock, leave: true });
+    if (this.o.autoplay !== false && !this.calm) {
+      // The flight costs a third more per pixel, and nobody counts pixels in a blur.
+      this.thin = 0.85;
+      this.resize();
+      this.draw();
+    }
     if (this.audio && this.live) this.audio.leave(this.live.currentTime + 0.01, this.calm);
     this.o.onEnter?.();
   }
@@ -730,6 +760,8 @@ export class Entrance {
   replay(): void {
     if (this.phase === 'forging') return;
     this.phase = 'opening';
+    this.thin = 1;
+    this.resize();
     this.t = 0;
     this.exit = 0;
     this.idle = 0;
@@ -789,7 +821,7 @@ export class Entrance {
     const h = Math.max(1, this.root.clientHeight);
     const q = this.quality;
     const dpr = Math.min(devicePixelRatio || 1, q.maxDpr);
-    const k = Math.min(1, Math.sqrt(q.maxPixels / (w * h * dpr * dpr))) * this.governor.scale;
+    const k = Math.min(1, Math.sqrt(q.maxPixels / (w * h * dpr * dpr))) * this.governor.scale * this.thin;
     const pw = Math.round(w * dpr * k);
     const ph = Math.round(h * dpr * k);
     this.renderer.setSize(pw, ph, false);

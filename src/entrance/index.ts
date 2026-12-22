@@ -36,5 +36,12 @@ export const hasWebGL = (): boolean => {
  *   });
  */
 export function createEntrance(options: EntranceOptions): EntranceHandle {
-  return hasWebGL() ? new Entrance(options) : createFallback(options);
+  if (hasWebGL()) {
+    try {
+      return new Entrance(options);
+    } catch (e) {
+      console.error('XAOS: falling back to the still.', e);
+    }
+  }
+  return createFallback(options);
 }

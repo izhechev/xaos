@@ -19,13 +19,13 @@ test('a fast GPU keeps every pixel', () => {
   assert.deepEqual(play(new Governor(0.5), 60, () => at60(8)), [1]);
 });
 
-test('a slow GPU starts at a resolution it can hold and stays there', () => {
+test('a slow GPU settles at a resolution it can hold and stays there', () => {
   const g = new Governor(0.5);
   g.aim(40);
-  assert.ok(Math.abs(g.scale - Math.sqrt(12 / 40)) < 1e-9);
+  play(g, 20, (s) => at60(40 * s * s));
+  assert.ok(40 * g.scale * g.scale < 14, 'leaves some room below 16.7 ms');
   const scales = play(g, 60, (s) => at60(40 * s * s));
-  assert.ok(at60(40 * g.scale * g.scale) < 17, 'holds 60 in the end');
-  assert.ok(scales.length <= 4, `does not keep changing its mind: ${scales.map((s) => s.toFixed(2)).join(' ')}`);
+  assert.equal(scales.length, 1, `does not keep changing its mind: ${scales.map((s) => s.toFixed(2)).join(' ')}`);
 });
 
 test('without a measurement it still settles within a few seconds', () => {
@@ -34,10 +34,10 @@ test('without a measurement it still settles within a few seconds', () => {
   assert.ok(at60(45 * g.scale * g.scale) < 17);
 });
 
-test('a pessimistic start is corrected', () => {
+test('a fast GPU measured while it was still waking up is back at full resolution before the opening ends', () => {
   const g = new Governor(0.5);
-  g.aim(30);
-  play(g, 60, () => at60(9));
+  g.aim(48);
+  play(g, 7, () => at60(9));
   assert.equal(g.scale, 1);
 });
 
