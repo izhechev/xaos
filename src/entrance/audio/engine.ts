@@ -36,6 +36,7 @@ export class EntranceAudio {
   private lastLight = 0;
   private lastTick = -1;
   private left = false;
+  private loops: AudioBufferSourceNode[] = [];
 
   constructor(readonly ctx: BaseAudioContext, private readonly bank: SoundBank, out: AudioNode = ctx.destination) {
     const limiter = ctx.createDynamicsCompressor();
@@ -114,16 +115,22 @@ export class EntranceAudio {
     const g = this.ambience.gain;
     g.setValueAtTime(0, when);
     g.linearRampToValueAtTime(1, when + fade);
-    const { bank } = this;
-    // Loop lengths share no common period, so the bed never lines up with itself.
-    this.play(bank.drone, when, this.ambience, { gain: 0.4, loop: true, offset: this.rnd() * 9 });
-    this.play(bank.air, when, this.ambience, { gain: 0.21, loop: true, wet: 0.1, offset: this.rnd() * 9 });
     const near = this.ctx.createStereoPanner();
     near.pan.value = -0.35;
     this.humNear.connect(near).connect(this.ambience);
     this.humFar.connect(this.wet);
-    this.play(bank.buzz[0]!, when, this.humNear, { loop: true });
-    this.play(bank.buzz[1]!, when, this.humFar, { loop: true, rate: 0.997 });
+    this.run(when);
+  }
+
+  /** The bed. Loop lengths share no common period, so it never lines up with itself. */
+  private run(when: number): void {
+    const { bank } = this;
+    this.loops = [
+      this.play(bank.drone, when, this.ambience, { gain: 0.4, loop: true, offset: this.rnd() * 9 }),
+      this.play(bank.air, when, this.ambience, { gain: 0.21, loop: true, wet: 0.1, offset: this.rnd() * 9 }),
+      this.play(bank.buzz[0]!, when, this.humNear, { loop: true }),
+      this.play(bank.buzz[1]!, when, this.humFar, { loop: true, rate: 0.997 }),
+    ];
   }
 
   /** Called every frame: electricity follows the light. */
@@ -189,6 +196,8 @@ export class EntranceAudio {
     g.setValueAtTime(Math.max(g.value, 1e-4), when);
     this.humFar.gain.cancelScheduledValues(when);
     this.humFar.gain.setTargetAtTime(0, when, 0.03);
+    // Faded out long before that. Nothing keeps running into the next chapter.
+    for (const s of this.loops.splice(0)) s.stop(when + 3);
     if (calm) {
       g.linearRampToValueAtTime(0, when + 2.4);
       this.play(bank.creaks[2]!, when + 0.2, master, { gain: 0.08, rate: 0.7, wet: 0.5 });
@@ -224,5 +233,6 @@ export class EntranceAudio {
     const m = this.master.gain;
     m.cancelScheduledValues(when);
     m.setValueAtTime(0.9, when);
+    if (!this.loops.length) this.run(when);
   }
 }
