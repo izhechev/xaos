@@ -121,8 +121,9 @@ function drone(r: Rng): Stereo {
     b1 = b1 * 0.9985 + (r() * 2 - 1) * 0.05;
     l0 += kb * (b0 - l0);
     l1 += kb * (b1 - l1);
-    out[0][i] = s * 0.4 + l0 * 1.5;
-    out[1][i] = s * 0.4 + l1 * 1.5;
+    // Drive it a little: small speakers only ever hear the overtones.
+    out[0][i] = Math.tanh(s * 0.75) * 0.62 + l0 * 1.5;
+    out[1][i] = Math.tanh(s * 0.75) * 0.62 + l1 * 1.5;
   }
   const o: Stereo = [seamless(out[0], len(1)), seamless(out[1], len(1))];
   normalise(0.8, ...o);
@@ -170,7 +171,7 @@ function buzz(r: Rng, seconds: number, rasp: number): Float32Array {
     const x = (r() * 2 - 1) * burst;
     lp += pole(3600) * (x - lp);
     const w = TAU * 100 * t;
-    o[i] = 0.5 * Math.sin(w) + 0.34 * Math.sin(2 * w + 0.4) + 0.12 * Math.sin(3 * w) + 0.2 * Math.sin(5 * w + 1) + 0.12 * Math.sin(7 * w) + 0.08 * Math.sin(11 * w) + (x - lp) * 0.3 * rasp + lp * 0.9 * rasp;
+    o[i] = 0.5 * Math.sin(w) + 0.34 * Math.sin(2 * w + 0.4) + 0.12 * Math.sin(3 * w) + 0.2 * Math.sin(5 * w + 1) + 0.12 * Math.sin(7 * w) + 0.08 * Math.sin(11 * w) + (x - lp) * 0.85 * rasp + lp * 2.1 * rasp;
   }
   const s = seamless(o, len(0.2));
   normalise(0.6, s);

@@ -116,8 +116,8 @@ export class EntranceAudio {
     g.linearRampToValueAtTime(1, when + fade);
     const { bank } = this;
     // Loop lengths share no common period, so the bed never lines up with itself.
-    this.play(bank.drone, when, this.ambience, { gain: 0.34, loop: true, offset: this.rnd() * 9 });
-    this.play(bank.air, when, this.ambience, { gain: 0.085, loop: true, wet: 0.05, offset: this.rnd() * 9 });
+    this.play(bank.drone, when, this.ambience, { gain: 0.4, loop: true, offset: this.rnd() * 9 });
+    this.play(bank.air, when, this.ambience, { gain: 0.21, loop: true, wet: 0.1, offset: this.rnd() * 9 });
     const near = this.ctx.createStereoPanner();
     near.pan.value = -0.35;
     this.humNear.connect(near).connect(this.ambience);
@@ -131,7 +131,7 @@ export class EntranceAudio {
     if (this.left) return;
     const e = 0.02;
     const rough = 1 + (1 - f.strike) * 1.6;
-    this.humNear.gain.setTargetAtTime(0.052 * f.light * rough * (1 + 1.2 * f.hover), now, e);
+    this.humNear.gain.setTargetAtTime(0.075 * f.light * rough * (1 + 1.2 * f.hover), now, e);
     this.humFar.gain.setTargetAtTime(0.05 + 0.03 * f.hover, now, 0.2);
     this.strain.gain.setTargetAtTime(5 * f.hover, now, 0.35);
     // Any jump in the light is a contact opening or closing. Let it be heard.
@@ -154,13 +154,13 @@ export class EntranceAudio {
     const pick = (a: Float32Array[]): Float32Array => a[Math.floor(e.seed * a.length) % a.length]!;
     switch (e.kind) {
       case 'creak':
-        this.play(pick(bank.creaks), when, bus, { gain: 0.035 + 0.05 * e.force, pan: range(rnd, -0.8, 0.8), rate: range(rnd, 0.62, 1.05), wet: 0.32 });
+        this.play(pick(bank.creaks), when, bus, { gain: 0.055 + 0.075 * e.force, pan: range(rnd, -0.8, 0.8), rate: range(rnd, 0.62, 1.05), wet: 0.42 });
         break;
       case 'drip':
-        this.play(bank.drips[0]!, when, bus, { gain: 0.09, pan: 0.05, rate: range(rnd, 0.85, 1.1), wet: 0.28 });
+        this.play(bank.drips[0]!, when, bus, { gain: 0.13, pan: 0.05, rate: range(rnd, 0.85, 1.1), wet: 0.36 });
         break;
       case 'waterdrop':
-        this.play(bank.drips[1 + Math.floor(e.seed * 3)]!, when, bus, { gain: 0.02 + 0.03 * e.force, pan: range(rnd, -0.9, 0.9), rate: range(rnd, 0.8, 1.3), wet: 0.2 });
+        this.play(bank.drips[1 + Math.floor(e.seed * 3)]!, when, bus, { gain: 0.035 + 0.045 * e.force, pan: range(rnd, -0.9, 0.9), rate: range(rnd, 0.8, 1.3), wet: 0.3 });
         break;
       case 'dustfall':
         this.play(bank.rumble, when, bus, { gain: 0.32 + 0.2 * e.force, rate: range(rnd, 0.85, 1.05), wet: 0.12 });
@@ -187,6 +187,8 @@ export class EntranceAudio {
     const g = this.ambience.gain;
     g.cancelScheduledValues(when);
     g.setValueAtTime(Math.max(g.value, 1e-4), when);
+    this.humFar.gain.cancelScheduledValues(when);
+    this.humFar.gain.setTargetAtTime(0, when, 0.03);
     if (calm) {
       g.linearRampToValueAtTime(0, when + 2.4);
       this.play(bank.creaks[2]!, when + 0.2, master, { gain: 0.08, rate: 0.7, wet: 0.5 });
@@ -196,7 +198,7 @@ export class EntranceAudio {
     g.linearRampToValueAtTime(0.0001, when + 0.035);
     this.play(bank.impact, when + EXIT.impact, master, { gain: 0.95, wet: 0.2 });
     this.play(bank.inhale, when + EXIT.impact, master, { gain: 0.24, wet: 0.1 });
-    this.play(bank.shatter, when + EXIT.fracture, master, { gain: 0.5, wet: 0.42 });
+    this.play(bank.shatter, when + EXIT.fracture, master, { gain: 0.85, wet: 0.5 });
     this.play(bank.impact, when + EXIT.fracture, master, { gain: 0.42, rate: 1.32, wet: 0.24 });
     this.play(bank.rush, when + EXIT.rush, master, { gain: 0.42, wet: 0.16 });
     // What is left after the picture has gone.
