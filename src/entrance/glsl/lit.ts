@@ -8,13 +8,16 @@ import { COMMON, PRECISION } from './common.ts';
 /**
  * Lighting shared by every surface in the garage. The same shader serves three
  * passes, told apart by a uniform: compiling is what the visitor waits for, and
- * three copies would mean waiting three times.
+ * three copies would mean waiting three times. The two that fill the screen, concrete
+ * and chrome, are worth a copy of their own (fixedPass): it saves a quarter of a frame.
  *   BEAUTY      fog is added later in screen space
  *   REFLECTION  mirrored under the wet floor, fogs itself with a few steps
  *   PROBE       writes one light circuit per channel for the chrome's cube map
  */
 export type Variant = 'BEAUTY' | 'REFLECTION' | 'PROBE';
-export const passUniform = (v: Variant): { uVariant: IUniform<number> } => ({ uVariant: { value: ['BEAUTY', 'REFLECTION', 'PROBE'].indexOf(v) } });
+const VARIANTS: readonly Variant[] = ['BEAUTY', 'REFLECTION', 'PROBE'];
+export const passUniform = (v: Variant): { uVariant: IUniform<number> } => ({ uVariant: { value: VARIANTS.indexOf(v) } });
+export const fixedPass = (v: Variant): { VARIANT: number } => ({ VARIANT: VARIANTS.indexOf(v) });
 
 export interface SharedUniforms {
   [name: string]: IUniform;
@@ -112,7 +115,11 @@ ${SWEEP_GLSL}
 uniform vec3 uArcPos;
 uniform float uArc;
 #define ARC_COLOR vec3(0.62, 0.80, 1.0)
+#ifdef VARIANT
+const int uVariant = VARIANT;
+#else
 uniform int uVariant;
+#endif
 #define BEAUTY (uVariant == 0)
 #define REFLECTION (uVariant == 1)
 #define PROBE (uVariant == 2)

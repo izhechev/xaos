@@ -157,9 +157,12 @@ export class Governor {
     this.min = min;
   }
 
-  /** Starts from a measured frame time instead of waiting for frames to run late. */
+  /**
+   * Starts from a measured frame time instead of waiting for frames to run late.
+   * 12 of the 16.7 ms, because the flight through the fragments costs a third more.
+   */
   aim(ms: number): boolean {
-    const s = Math.min(1, Math.max(this.min, Math.sqrt(14 / ms)));
+    const s = Math.min(1, Math.max(this.min, Math.sqrt(12 / ms)));
     if (s > 0.96) return false;
     this.scale = s;
     return true;

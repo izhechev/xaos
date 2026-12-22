@@ -2,7 +2,7 @@ import { DoubleSide } from 'three';
 import type { RawShaderMaterial } from 'three';
 import { rawMaterial } from '../core/gpu.ts';
 import type { Uniforms } from '../core/gpu.ts';
-import { LIT_FRAG, LIT_VERT, passUniform } from '../glsl/lit.ts';
+import { fixedPass, LIT_FRAG, LIT_VERT, passUniform } from '../glsl/lit.ts';
 import type { SharedUniforms } from '../glsl/lit.ts';
 import { LIGHTS_GLSL, lightUniforms } from '../world/lights.glsl.ts';
 
@@ -401,7 +401,7 @@ export interface ChromeOptions {
 }
 
 export function createChromeMaterial(shared: SharedUniforms, sculpture: Uniforms, o: ChromeOptions): RawShaderMaterial {
-  const defines: Record<string, string | number> = { SELF_STEPS: o.selfSteps, SUBSAMPLES: o.subsamples };
+  const defines: Record<string, string | number> = { ...fixedPass(o.variant), SELF_STEPS: o.selfSteps, SUBSAMPLES: o.subsamples };
   if (o.haze) defines['HAZE'] = 1;
   if (o.shards) defines['SHARDS'] = 1;
   return rawMaterial({

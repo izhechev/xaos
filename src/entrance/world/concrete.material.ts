@@ -1,7 +1,7 @@
 import { DoubleSide } from 'three';
 import type { RawShaderMaterial } from 'three';
 import { rawMaterial } from '../core/gpu.ts';
-import { LIT_FRAG, LIT_VERT, passUniform } from '../glsl/lit.ts';
+import { fixedPass, LIT_FRAG, LIT_VERT, passUniform } from '../glsl/lit.ts';
 import type { SharedUniforms, Variant } from '../glsl/lit.ts';
 import { lightUniforms } from './lights.glsl.ts';
 import { TILE } from './textures.ts';
@@ -180,6 +180,7 @@ export function createConcreteMaterial(shared: SharedUniforms, tex: WorldTexture
   return rawMaterial({
     vertexShader: SURFACE_VERT,
     fragmentShader: CONCRETE_FRAG,
+    defines: variant === 'BEAUTY' ? fixedPass(variant) : {},
     side: DoubleSide,
     uniforms: {
       ...passUniform(variant),
