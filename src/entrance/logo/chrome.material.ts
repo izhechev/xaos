@@ -2,7 +2,7 @@ import { DoubleSide } from 'three';
 import type { RawShaderMaterial } from 'three';
 import { rawMaterial } from '../core/gpu.ts';
 import type { Uniforms } from '../core/gpu.ts';
-import { LIT_FRAG, LIT_VERT } from '../glsl/lit.ts';
+import { LIT_FRAG, LIT_VERT, passUniform } from '../glsl/lit.ts';
 import type { SharedUniforms } from '../glsl/lit.ts';
 import { LIGHTS_GLSL, lightUniforms } from '../world/lights.glsl.ts';
 
@@ -164,22 +164,23 @@ vec3 surroundings(vec3 p, vec3 r, float spread) {
   float lod = clamp(log2(max(spread * uProbeSize * 0.6366, 1.0)), 0.0, 7.0);
   vec4 g = textureLod(tProbe, d, lod);
   float w = max(spread * 0.7, 0.0015);
-#ifndef REFLECTION
-  for (int i = 0; i < NT - 1; i++) {
-    float k = tubeStreak(i, p, r, w);
-    if (i < N_STRUGGLE) g.x += 55.0 * k; else g.w += 46.0 * k;
+  /* What the probe is too coarse for. The puddles will not tell. */
+  if (BEAUTY) {
+    for (int i = 0; i < NT - 1; i++) {
+      float k = tubeStreak(i, p, r, w);
+      if (i < N_STRUGGLE) g.x += 55.0 * k; else g.w += 46.0 * k;
+    }
+    /* Exit sign, off frame to the right. A steel door left ajar, off frame to the left. */
+    g.z += 5.0 * cardX(p, r, vec3(8.6, 2.5, 6.4), vec2(0.6, 0.16), w);
+    g.z += 0.5 * cardX(p, r, vec3(8.8, 1.9, 5.4), vec2(1.3, 1.2), w + 0.2);
+    g.y += 7.0 * cardX(p, r, vec3(-10.5, 1.25, 4.6), vec2(0.09, 1.25), w);
+    g.w += ceilingWash(p, r, w);
+    if (r.y > 0.0) {
+      /* The sky through the breach: a hard spark when the angle is right. */
+      float tb = (CEIL - p.y) / r.y;
+      g.y += 26.0 * smoothstep(0.05, -0.05, holeSd((p + r * tb).xz)) * smoothstep(0.10 + w, 0.02, length(r + HOLE_DIR));
+    }
   }
-  /* Exit sign, off frame to the right. A steel door left ajar, off frame to the left. */
-  g.z += 5.0 * cardX(p, r, vec3(8.6, 2.5, 6.4), vec2(0.6, 0.16), w);
-  g.z += 0.5 * cardX(p, r, vec3(8.8, 1.9, 5.4), vec2(1.3, 1.2), w + 0.2);
-  g.y += 7.0 * cardX(p, r, vec3(-10.5, 1.25, 4.6), vec2(0.09, 1.25), w);
-  g.w += ceilingWash(p, r, w);
-  if (r.y > 0.0) {
-    /* The sky through the breach: a hard spark when the angle is right. */
-    float tb = (CEIL - p.y) / r.y;
-    g.y += 26.0 * smoothstep(0.05, -0.05, holeSd((p + r * tb).xz)) * smoothstep(0.10 + w, 0.02, length(r + HOLE_DIR));
-  }
-#endif
   vec3 c = mixGroups(g);
   if (uSweep > 0.0 && r.z * uSweepDir.z < 0.0) {
     /* The travelling light as a tall strip. */
@@ -267,8 +268,8 @@ uniform sampler2D tForm;     /* r height, gb slope, a squared slope */
 uniform sampler2D tFlow;
 uniform vec4 uSculptureBox;
 uniform float uPresence;
-uniform int uSub;                /* = SUBSAMPLES */
-uniform int uSelf;               /* = SELF_STEPS */
+uniform int uSub;                /* reflections per pixel, at most SUBSAMPLES */
+uniform int uSelf;               /* steps towards the metal's own reflection, at most SELF_STEPS */
 
 vec2 formUv(vec2 p) { return (p - uSculptureBox.xy) * uSculptureBox.zw; }
 #if SUBSAMPLES == 4
@@ -317,22 +318,23 @@ void main() {
    */
   vec2 lift = side == 0.0 ? vec2(0.0) : -nl.xy / max(abs(nl.z), 1e-3) - f.yz;
   vec4 relief[SUBSAMPLES];
-#if SUBSAMPLES > 1
-  vec2 ex = dFdx(uv), ey = dFdy(uv);
-  relief[0] = texture(tForm, uv + ex * SUB[0].x + ey * SUB[0].y);
-  relief[1] = texture(tForm, uv + ex * SUB[1].x + ey * SUB[1].y);
-#if SUBSAMPLES > 2
-  relief[2] = texture(tForm, uv + ex * SUB[2].x + ey * SUB[2].y);
-  relief[3] = texture(tForm, uv + ex * SUB[3].x + ey * SUB[3].y);
-#endif
-#else
   relief[0] = f;
+#if SUBSAMPLES > 1
+  if (uSub > 1) {
+    vec2 ex = dFdx(uv), ey = dFdy(uv);
+    relief[0] = texture(tForm, uv + ex * SUB[0].x + ey * SUB[0].y);
+    relief[1] = texture(tForm, uv + ex * SUB[1].x + ey * SUB[1].y);
+#if SUBSAMPLES > 2
+    relief[2] = texture(tForm, uv + ex * SUB[2].x + ey * SUB[2].y);
+    relief[3] = texture(tForm, uv + ex * SUB[3].x + ey * SUB[3].y);
+#endif
+  }
 #endif
   /* Curvature seen by this pixel widens the cone. */
   vec3 n = normalize(M * nl), r = reflect(-v, n);
   float nv = max(dot(n, v), 0.02);
   float foot = min(max(length(dFdx(r)), length(dFdy(r))), 0.5);
-  float spread = max(foot * 0.45 / float(SUBSAMPLES), rough * rough * 1.2);
+  float spread = max(foot * 0.45 / float(uSub), rough * rough * 1.2);
   vec3 c = vec3(0.0), F = vec3(0.0);
   for (int i = 0; i < uSub; i++) {
     vec3 m = nl;
@@ -348,47 +350,45 @@ void main() {
     c += surroundings(vW, reflect(-v, ni), max(spread, turnRate * 1.5));
     F += fresnel(d, rough);
   }
-  c /= float(SUBSAMPLES);
-  F /= float(SUBSAMPLES);
+  c /= float(uSub);
+  F /= float(uSub);
 
-#ifndef REFLECTION
+  if (BEAUTY) {
 #if SELF_STEPS > 0
-  /* Metal next to metal: follow the reflection across the relief and bounce once. */
-  vec3 rl = transpose(M) * r;
-  rl.z *= side;
-  float s = 0.035;
-  for (int i = 0; i < uSelf; i++) {
-    vec3 q = vec3(vL.xy, abs(vL.z)) + rl * s;
-    vec4 h = textureLod(tForm, formUv(q.xy), 1.0);
-    if (h.x > 0.02 && q.z < h.x && q.z > -h.x) {
-      vec3 r2 = reflect(rl, normalize(vec3(-h.yz, 1.0)));
-      r2.z *= side;
-      c = surroundings(vW, normalize(M * r2), spread * 2.5 + 0.02) * CHROME_F0 * 0.9;
-      break;
+    /* Metal next to metal: follow the reflection across the relief and bounce once. */
+    vec3 rl = transpose(M) * r;
+    rl.z *= side;
+    float s = 0.035;
+    for (int i = 0; i < uSelf; i++) {
+      vec3 q = vec3(vL.xy, abs(vL.z)) + rl * s;
+      vec4 h = textureLod(tForm, formUv(q.xy), 1.0);
+      if (h.x > 0.02 && q.z < h.x && q.z > -h.x) {
+        vec3 r2 = reflect(rl, normalize(vec3(-h.yz, 1.0)));
+        r2.z *= side;
+        c = surroundings(vW, normalize(M * r2), spread * 2.5 + 0.02) * CHROME_F0 * 0.9;
+        break;
+      }
+      s *= 1.75;
     }
-    s *= 1.75;
-  }
 #endif
-  /* Scratches catch light the mirror misses. */
-  float scr = max(texture(tScratch, vL.xy * 0.62).r, texture(tScratch, vL.yx * 1.9 + 0.4).r * 0.7) * mix(1.0, 0.25, film) * (1.0 - torn);
+    /* Scratches catch light the mirror misses. */
+    float scr = max(texture(tScratch, vL.xy * 0.62).r, texture(tScratch, vL.yx * 1.9 + 0.4).r * 0.7) * mix(1.0, 0.25, film) * (1.0 - torn);
 #ifdef HAZE
-  vec3 haze = surroundings(vW, r, 0.55);
-  c = mix(c, haze * 1.35 + c * 0.35, scr * 0.55);
+    vec3 haze = surroundings(vW, r, 0.55);
+    c = mix(c, haze * 1.35 + c * 0.35, scr * 0.55);
 #else
-  c *= 1.0 + scr * 0.6;
+    c *= 1.0 + scr * 0.6;
 #endif
-  /* Under the film the forged metal is pitted and darker. */
-  float pit = texture(tNoise, vL.xy * 1.3).z;
-  c *= mix(mix(0.7, 0.95, smoothstep(0.02, 0.25, pit)), 1.0, film);
-#endif
-  c *= F;
-#if defined(REFLECTION)
-  float T;
-  vec4 sf = fogSteps(vW, T);
-  outColor = vec4(c * uPresence * T + mixGroups(sf), 1.0);
-#else
-  outColor = vec4(c * uPresence, 0.0);
-#endif
+    /* Under the film the forged metal is pitted and darker. */
+    float pit = texture(tNoise, vL.xy * 1.3).z;
+    c *= mix(mix(0.7, 0.95, smoothstep(0.02, 0.25, pit)), 1.0, film);
+  }
+  outColor = vec4(c * F * uPresence, 0.0);
+  if (REFLECTION) {
+    float T;
+    vec4 sf = fogSteps(vW, T);
+    outColor = vec4(outColor.rgb * T + mixGroups(sf), 1.0);
+  }
 }`;
 
 export interface ChromeOptions {
@@ -402,7 +402,6 @@ export interface ChromeOptions {
 
 export function createChromeMaterial(shared: SharedUniforms, sculpture: Uniforms, o: ChromeOptions): RawShaderMaterial {
   const defines: Record<string, string | number> = { SELF_STEPS: o.selfSteps, SUBSAMPLES: o.subsamples };
-  if (o.variant === 'REFLECTION') defines['REFLECTION'] = 1;
   if (o.haze) defines['HAZE'] = 1;
   if (o.shards) defines['SHARDS'] = 1;
   return rawMaterial({
@@ -410,6 +409,6 @@ export function createChromeMaterial(shared: SharedUniforms, sculpture: Uniforms
     fragmentShader: CHROME_FRAG,
     defines,
     side: DoubleSide,
-    uniforms: { ...shared, ...lightUniforms, ...sculpture, uSub: { value: o.subsamples }, uSelf: { value: o.selfSteps } },
+    uniforms: { ...passUniform(o.variant), ...shared, ...lightUniforms, ...sculpture, uSub: { value: o.variant === 'BEAUTY' ? o.subsamples : 1 }, uSelf: { value: o.selfSteps } },
   });
 }

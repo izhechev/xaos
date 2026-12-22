@@ -206,7 +206,7 @@ export class Sculpture {
     this.set('uProbeSize', o.probeSize);
 
     const make = (variant: 'BEAUTY' | 'REFLECTION', shards: boolean): RawShaderMaterial =>
-      createChromeMaterial(shared, this.uniforms, { variant, shards, selfSteps: variant === 'BEAUTY' && !shards ? o.selfSteps : 0, haze: o.haze && variant === 'BEAUTY', subsamples: variant === 'BEAUTY' ? (shards ? Math.min(2, o.subsamples) : o.subsamples) : 1 });
+      createChromeMaterial(shared, this.uniforms, { variant, shards, selfSteps: shards ? 0 : o.selfSteps, haze: o.haze, subsamples: shards ? Math.min(2, o.subsamples) : o.subsamples });
     this.materials = { solid: { BEAUTY: make('BEAUTY', false), REFLECTION: make('REFLECTION', false) }, shards: { BEAUTY: make('BEAUTY', true), REFLECTION: make('REFLECTION', true) } };
     // One degenerate triangle each, laid out like the real thing.
     this.mesh = new Mesh(solidGeometry(new Float32Array(12), new Uint32Array(3)), this.materials.solid.BEAUTY);

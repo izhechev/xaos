@@ -7,6 +7,8 @@ import { clamp01, lerp, noise1, smoothstep } from '../core/random.ts';
 
 export const OPENING = 7;
 export const LEAVING = 2.5;
+/** Until here there is only dust to see. Time spent loading counts towards it. */
+export const DARK = 0.85;
 /** Beats of the exit, in seconds after the click. */
 export const EXIT = { impact: 0.28, fracture: 0.8, rush: 1.0, dark: 2.5 } as const;
 

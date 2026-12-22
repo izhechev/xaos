@@ -6,12 +6,15 @@ import { LAYOUT_GLSL } from '../world/layout.ts';
 import { COMMON, PRECISION } from './common.ts';
 
 /**
- * Lighting shared by every surface in the garage. The same shaders are compiled
- * three ways:
- *   (none)      beauty pass, fog is added later in screen space
+ * Lighting shared by every surface in the garage. The same shader serves three
+ * passes, told apart by a uniform: compiling is what the visitor waits for, and
+ * three copies would mean waiting three times.
+ *   BEAUTY      fog is added later in screen space
  *   REFLECTION  mirrored under the wet floor, fogs itself with a few steps
  *   PROBE       writes one light circuit per channel for the chrome's cube map
  */
+export type Variant = 'BEAUTY' | 'REFLECTION' | 'PROBE';
+export const passUniform = (v: Variant): { uVariant: IUniform<number> } => ({ uVariant: { value: ['BEAUTY', 'REFLECTION', 'PROBE'].indexOf(v) } });
 
 export interface SharedUniforms {
   [name: string]: IUniform;
@@ -109,6 +112,10 @@ ${SWEEP_GLSL}
 uniform vec3 uArcPos;
 uniform float uArc;
 #define ARC_COLOR vec3(0.62, 0.80, 1.0)
+uniform int uVariant;
+#define BEAUTY (uVariant == 0)
+#define REFLECTION (uVariant == 1)
+#define PROBE (uVariant == 2)
 uniform vec3 uGroup[4];
 uniform vec3 uEye;
 uniform float uTime;
@@ -123,20 +130,16 @@ vec3 mixGroups(vec4 g) { return g.x * uGroup[0] + g.y * uGroup[1] + g.z * uGroup
 /* Scattering between the eye and p: xyzw per circuit, plus transmittance. */
 vec4 fogSteps(vec3 p, out float T) {
   /* No dither: these images are magnified by the water and the chrome. */
-#ifdef PROBE
-  const int N = 28;
-#else
-  const int N = 9;
-#endif
+  int n = PROBE ? 28 : 9;
   vec3 d = p - uEye;
   float len = length(d);
-  float dt = len / float(N);
+  float dt = len / float(n);
   const float j = 0.5;
   vec4 s = vec4(0.0);
   T = 1.0;
   float a = exp(-uFog * dt);
-  for (int i = 0; i < N; i++) {
-    s += T * (1.0 - a) * volumeAt(uEye + d * ((float(i) + j) / float(N)));
+  for (int i = 0; i < n; i++) {
+    s += T * (1.0 - a) * volumeAt(uEye + d * ((float(i) + j) / float(n)));
     T *= a;
   }
   return s;
@@ -147,19 +150,13 @@ vec4 fogSteps(vec3 p, out float T) {
  * tied to a circuit, glow: emitted radiance per circuit.
  */
 void emit(vec3 p, vec3 albedo, vec4 e, vec3 extra, vec4 glow) {
-#if defined(PROBE)
-  float T;
-  vec4 s = fogSteps(p, T);
-  outColor = (e * luma(albedo) / PI + glow) * T + s;
-#else
-  vec3 c = albedo / PI * mixGroups(e) + extra + mixGroups(glow);
-#if defined(REFLECTION)
-  float T;
-  vec4 s = fogSteps(p, T);
-  c = c * T + mixGroups(s);
-#endif
-  outColor = vec4(c, 1.0);
-#endif
+  float T = 1.0;
+  vec4 s = BEAUTY ? vec4(0.0) : fogSteps(p, T);
+  if (PROBE) {
+    outColor = (e * luma(albedo) / PI + glow) * T + s;
+    return;
+  }
+  outColor = vec4((albedo / PI * mixGroups(e) + extra + mixGroups(glow)) * T + mixGroups(s), 1.0);
 }
 
 /* Lightmaps know nothing about bumps: tilt each circuit's light by how the bump faces its source. */

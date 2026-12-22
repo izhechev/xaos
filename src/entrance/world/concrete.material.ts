@@ -1,14 +1,11 @@
 import { DoubleSide } from 'three';
 import type { RawShaderMaterial } from 'three';
 import { rawMaterial } from '../core/gpu.ts';
-import { LIT_FRAG, LIT_VERT } from '../glsl/lit.ts';
-import type { SharedUniforms } from '../glsl/lit.ts';
+import { LIT_FRAG, LIT_VERT, passUniform } from '../glsl/lit.ts';
+import type { SharedUniforms, Variant } from '../glsl/lit.ts';
 import { lightUniforms } from './lights.glsl.ts';
 import { TILE } from './textures.ts';
 import type { WorldTextures } from './textures.ts';
-
-export type Variant = 'BEAUTY' | 'REFLECTION' | 'PROBE';
-export const variantDefines = (v: Variant): Record<string, string> => (v === 'BEAUTY' ? {} : { [v]: '1' });
 
 /* Attributes: aT tangent, aLm lightmap uv, aInfo (kind, col, row, face), aWear 0..1 broken edge. */
 export const SURFACE_VERT = /* glsl */ `
@@ -59,11 +56,11 @@ uniform sampler2D tCrack;
 
 void main() {
   float kind = vInfo.x;
-#ifndef PROBE
-  if (kind == 1.0 && holeSd(vP.xz) < 0.0) discard;
-#else
-  if (kind == 1.0 && holeSd(vP.xz) < 0.0) { emit(vP, vec3(0.0), vec4(0.0), vec3(0.0), vec4(0.0, 0.9, 0.0, 0.0)); return; }
-#endif
+  if (kind == 1.0 && holeSd(vP.xz) < 0.0) {
+    if (!PROBE) discard;
+    emit(vP, vec3(0.0), vec4(0.0), vec3(0.0), vec4(0.0, 0.9, 0.0, 0.0));
+    return;
+  }
   vec3 N = normalize(vN), T = normalize(vT), B = normalize(cross(N, T));
   if (abs(N.y) < 0.5 && B.y < 0.0) B = -B;
   vec2 m = vec2(dot(vP, T), dot(vP, B));
@@ -168,14 +165,14 @@ void main() {
   vec4 e = texture(tLightmap, vLm);
   vec4 bump = vec4(tilt(Nm, N, l0), tilt(Nm, N, l1), tilt(Nm, N, l2), tilt(Nm, N, l3));
   vec3 extra = vec3(0.0);
-#ifndef PROBE
-  vec3 V = normalize(uEye - vP);
-  vec4 g = vec4(glint(Nm, V, l0, rough), 0.0, glint(Nm, V, l2, rough), glint(Nm, V, l3, rough));
-  extra += mixGroups(e * g) * mix(0.35, 1.0, wet);
-  extra += loose(vP, Nm) * col / PI;
-  float sw = sweepAt(vP);
-  if (sw > 0.0) extra += vec3(0.92, 0.97, 1.0) * sw * glint(Nm, V, normalize(uSweepPos - vP), rough);
-#endif
+  if (!PROBE) {
+    vec3 V = normalize(uEye - vP);
+    vec4 g = vec4(glint(Nm, V, l0, rough), 0.0, glint(Nm, V, l2, rough), glint(Nm, V, l3, rough));
+    extra += mixGroups(e * g) * mix(0.35, 1.0, wet);
+    extra += loose(vP, Nm) * col / PI;
+    float sw = sweepAt(vP);
+    if (sw > 0.0) extra += vec3(0.92, 0.97, 1.0) * sw * glint(Nm, V, normalize(uSweepPos - vP), rough);
+  }
   emit(vP, col, e * bump, extra, vec4(0.0));
 }`;
 
@@ -183,9 +180,9 @@ export function createConcreteMaterial(shared: SharedUniforms, tex: WorldTexture
   return rawMaterial({
     vertexShader: SURFACE_VERT,
     fragmentShader: CONCRETE_FRAG,
-    defines: variantDefines(variant),
     side: DoubleSide,
     uniforms: {
+      ...passUniform(variant),
       ...shared,
       ...lightUniforms,
       tConcrete: { value: tex.concrete },

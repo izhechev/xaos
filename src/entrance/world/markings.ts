@@ -3,8 +3,8 @@ import type { BufferGeometry, RawShaderMaterial } from 'three';
 import { mulberry32, range } from '../core/random.ts';
 import type { Rng } from '../core/random.ts';
 import { rawMaterial } from '../core/gpu.ts';
-import { LIT_FRAG } from '../glsl/lit.ts';
-import type { SharedUniforms } from '../glsl/lit.ts';
+import { LIT_FRAG, passUniform } from '../glsl/lit.ts';
+import type { SharedUniforms, Variant } from '../glsl/lit.ts';
 import { setLine } from '../ui/glyphs.ts';
 import { SurfaceBuilder } from './builder.ts';
 import { SURFACE_VERT } from './concrete.material.ts';
@@ -426,11 +426,10 @@ void main() {
   outColor.a = a;
 }`;
 
-export function createDecalMaterial(shared: SharedUniforms, tex: WorldTextures, atlas: CanvasTexture, reflection: boolean): RawShaderMaterial {
+export function createDecalMaterial(shared: SharedUniforms, tex: WorldTextures, atlas: CanvasTexture, variant: Variant): RawShaderMaterial {
   return rawMaterial({
     vertexShader: SURFACE_VERT.replace('flat out vec4 vInfo;', 'out vec4 vDecal;').replace('vInfo = aInfo;', 'vDecal = aInfo;'),
     fragmentShader: DECAL_FRAG,
-    defines: reflection ? { REFLECTION: 1 } : {},
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -441,6 +440,6 @@ export function createDecalMaterial(shared: SharedUniforms, tex: WorldTextures, 
     blendDst: OneMinusSrcAlphaFactor,
     blendSrcAlpha: ZeroFactor,
     blendDstAlpha: OneFactor,
-    uniforms: { ...shared, ...lightUniforms, tAtlas: { value: atlas }, tConcrete: { value: tex.concrete } },
+    uniforms: { ...passUniform(variant), ...shared, ...lightUniforms, tAtlas: { value: atlas }, tConcrete: { value: tex.concrete } },
   });
 }

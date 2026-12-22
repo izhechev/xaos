@@ -1,10 +1,8 @@
 import { DoubleSide } from 'three';
 import type { RawShaderMaterial } from 'three';
 import { rawMaterial } from '../core/gpu.ts';
-import { LIT_FRAG, LIT_VERT } from '../glsl/lit.ts';
-import type { SharedUniforms } from '../glsl/lit.ts';
-import { variantDefines } from './concrete.material.ts';
-import type { Variant } from './concrete.material.ts';
+import { LIT_FRAG, LIT_VERT, passUniform } from '../glsl/lit.ts';
+import type { SharedUniforms, Variant } from '../glsl/lit.ts';
 import { lightUniforms } from './lights.glsl.ts';
 
 export const propUniforms = {
@@ -69,11 +67,11 @@ void main() {
   float ao = mix(0.32, 1.0, smoothstep(0.0, 0.16, vP.y));
   e *= ao;
   vec3 extra = vec3(0.0);
-#ifndef PROBE
-  vec4 g = vec4(glint(N, V, normalize(vL0), rough), glint(N, V, normalize(vL1), rough), glint(N, V, normalize(vL2), rough), glint(N, V, normalize(vL3), rough));
-  extra = mixGroups(f * g * ao) * mix(vec3(1.0), vCol * 9.0, vMat.y);
-  extra += loose(vP, N) * c / PI;
-#endif
+  if (!PROBE) {
+    vec4 g = vec4(glint(N, V, normalize(vL0), rough), glint(N, V, normalize(vL1), rough), glint(N, V, normalize(vL2), rough), glint(N, V, normalize(vL3), rough));
+    extra = mixGroups(f * g * ao) * mix(vec3(1.0), vCol * 9.0, vMat.y);
+    extra += loose(vP, N) * c / PI;
+  }
   emit(vP, c, e, extra, vec4(0.0));
 }`;
 
@@ -81,9 +79,8 @@ export function createPropMaterial(shared: SharedUniforms, variant: Variant): Ra
   return rawMaterial({
     vertexShader: PROP_VERT,
     fragmentShader: PROP_FRAG,
-    defines: variantDefines(variant),
     side: DoubleSide,
-    uniforms: { ...shared, ...lightUniforms, ...propUniforms },
+    uniforms: { ...passUniform(variant), ...shared, ...lightUniforms, ...propUniforms },
   });
 }
 
@@ -130,19 +127,18 @@ void main() {
     float hot = pow(nv, 3.0);
     c = uGroup[g] * (5.0 + 26.0 * hot) + vec3(0.012, 0.0, 0.0);
   }
-#if defined(REFLECTION)
-  float T;
-  vec4 s = fogSteps(vP, T);
-  c = c * T + mixGroups(s);
-#endif
+  if (REFLECTION) {
+    float T;
+    vec4 s = fogSteps(vP, T);
+    c = c * T + mixGroups(s);
+  }
   outColor = vec4(c, 1.0);
 }`;
 
-export function createEmitterMaterial(shared: SharedUniforms, reflection: boolean): RawShaderMaterial {
+export function createEmitterMaterial(shared: SharedUniforms, variant: Variant): RawShaderMaterial {
   return rawMaterial({
     vertexShader: EMITTER_VERT,
     fragmentShader: EMITTER_FRAG,
-    defines: reflection ? { REFLECTION: 1 } : {},
-    uniforms: { ...shared, ...lightUniforms, ...propUniforms },
+    uniforms: { ...passUniform(variant), ...shared, ...lightUniforms, ...propUniforms },
   });
 }

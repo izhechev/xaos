@@ -1,9 +1,9 @@
 import { Vector2, Vector4 } from 'three';
 import type { RawShaderMaterial } from 'three';
 import { rawMaterial } from '../core/gpu.ts';
-import { LIT_FRAG } from '../glsl/lit.ts';
+import { LIT_FRAG, passUniform } from '../glsl/lit.ts';
 import type { SharedUniforms } from '../glsl/lit.ts';
-import { SURFACE_VERT, variantDefines } from './concrete.material.ts';
+import { SURFACE_VERT } from './concrete.material.ts';
 import { lightUniforms } from './lights.glsl.ts';
 import { TILE } from './textures.ts';
 import type { WorldTextures } from './textures.ts';
@@ -113,10 +113,11 @@ void main() {
   vec3 l0 = normalize(vL0), l1 = normalize(vL1), l2 = normalize(vL2), l3 = normalize(vL3);
   vec4 bump = vec4(tilt(Nm, N, l0), tilt(Nm, N, l1), tilt(Nm, N, l2), tilt(Nm, N, l3));
 
-#ifdef PROBE
-  /* The chrome sees the floor from above: mostly diffuse, water a touch darker. */
-  emit(vP, col, e * bump, vec3(0.0), vec4(0.0));
-#else
+  if (PROBE) {
+    /* The chrome sees the floor from above: mostly diffuse, water a touch darker. */
+    emit(vP, col, e * bump, vec3(0.0), vec4(0.0));
+    return;
+  }
   vec3 V = normalize(uEye - vP);
   float nv = max(dot(Nm, V), 0.02);
   float F0 = 0.025;
@@ -145,15 +146,14 @@ void main() {
 
   vec3 extra = refl * F + loose(vP, Nm) * col / PI;
   emit(vP, col * (1.0 - F), e * bump, extra, vec4(0.0));
-#endif
 }`;
 
 export function createFloorMaterial(shared: SharedUniforms, tex: WorldTextures, floorMap: unknown, variant: 'BEAUTY' | 'PROBE'): RawShaderMaterial {
   return rawMaterial({
     vertexShader: SURFACE_VERT,
     fragmentShader: FLOOR_FRAG,
-    defines: variantDefines(variant),
     uniforms: {
+      ...passUniform(variant),
       ...shared,
       ...lightUniforms,
       ...floorUniforms,

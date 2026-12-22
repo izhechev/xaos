@@ -16,6 +16,7 @@ import {
   WebGLRenderTarget,
 } from 'three';
 import type { IUniform, Material, RenderTarget, ShaderMaterialParameters, WebGLRenderer } from 'three';
+import type { Variant } from '../glsl/lit.ts';
 
 export type Uniforms = Record<string, IUniform>;
 
@@ -74,24 +75,21 @@ export class FullscreenPass {
 /** One mesh as one pass sees it. */
 export interface Draw {
   mesh: Mesh;
-  variant: 'BEAUTY' | 'REFLECTION' | 'PROBE';
+  variant: Variant;
   material: Material;
 }
 
-/**
- * Starts compiling everything at once, so the driver can use all its threads, and
- * resolves when the last one is done. Unlike compileAsync it survives being abandoned.
- */
-export async function compileAll(renderer: WebGLRenderer, materials: Material[], abandoned: () => boolean): Promise<void> {
-  const all = new Mesh(new BufferGeometry(), materials);
-  const waiting = new Set(renderer.compile(all, new Camera()));
-  for (;;) {
-    for (const m of waiting) {
-      const { currentProgram: program } = renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } };
-      if (!program || program.isReady()) waiting.delete(m);
-    }
-    if (!waiting.size || abandoned()) return;
-    await new Promise((r) => setTimeout(r, 8));
+/** Hands all of them to the driver at once, so it can use every thread it has. */
+export function startCompiling(renderer: WebGLRenderer, materials: Material[]): void {
+  renderer.compile(new Mesh(new BufferGeometry(), materials), new Camera());
+}
+
+/** Resolves when a material can be drawn with, or nobody wants it any more. */
+export async function compiled(renderer: WebGLRenderer, material: Material, abandoned: () => boolean): Promise<void> {
+  while (!abandoned()) {
+    const { currentProgram: program } = renderer.properties.get(material) as { currentProgram?: { isReady(): boolean } };
+    if (!program || program.isReady()) return;
+    await new Promise((r) => setTimeout(r, 4));
   }
 }
 

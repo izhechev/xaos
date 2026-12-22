@@ -4,7 +4,7 @@ import { Sparks } from './atmosphere/sparks.ts';
 import { EntranceAudio } from './audio/engine.ts';
 import type { SoundBank } from './audio/synth.ts';
 import { LightBaker } from './bake/lighting.ts';
-import { compileAll } from './core/gpu.ts';
+import { compiled, startCompiling } from './core/gpu.ts';
 import type { Draw, Uniforms } from './core/gpu.ts';
 import { Pointer } from './core/pointer.ts';
 import { Governor, pickQuality } from './core/quality.ts';
@@ -15,7 +15,7 @@ import { Workshop } from './core/workshop.ts';
 import { CameraRig, isPortrait } from './director/camera.ts';
 import { EventClock } from './director/events.ts';
 import type { AmbientEvent } from './director/events.ts';
-import { exitState, LEAVING, OPENING, openingControl, openingDolly, openingDust, openingLight, openingPresence, openingSweep } from './director/timeline.ts';
+import { DARK, exitState, LEAVING, OPENING, openingControl, openingDolly, openingDust, openingLight, openingPresence, openingSweep } from './director/timeline.ts';
 import type { Exit, Light } from './director/timeline.ts';
 import { createSharedUniforms } from './glsl/lit.ts';
 import { Debris } from './logo/debris.ts';
@@ -123,6 +123,8 @@ export class Entrance {
   private rippleIndex = 0;
   private drop: { at: number; tip: Vector3; from: Vector3; size: number } | null = null;
   private relight = -1;
+  /** Seconds since the garage was allowed to show. */
+  private shown = 0;
   private raf = 0;
   private last = 0;
   private disposed = false;
@@ -154,6 +156,7 @@ export class Entrance {
     this.governor = new Governor(this.quality.tier === 'high' ? 0.5 : 0.6);
     this.rig = new CameraRig(this.camera);
     this.equip();
+    performance.mark('xaos equipped');
 
     this.control = new EnterControl(this.root, () => this.enter());
     this.pointer = new Pointer(this.root);
@@ -278,43 +281,22 @@ export class Entrance {
       { mesh: this.dust.mesh, variant: 'BEAUTY', material: this.dust.material },
       { mesh: this.sparks.mesh, variant: 'BEAUTY', material: this.sparks.material },
     ];
-    const solver = this.warm ? null : compileAll(r, baker.materials, stale);
-    const others = this.warm ? null : compileAll(r, [...draws.map((d) => d.material), ...this.pipeline.materials], stale);
-
+    // The solver first: everything else waits for the light.
+    if (!this.warm) startCompiling(r, baker.materials);
     const data = await forging;
-    await solver;
+    for (const m of baker.materials) await compiled(r, m, stale);
     if (stale()) return;
     performance.mark('xaos forged');
     sculpture.pour(r, data);
     debris.scatter(data);
+    if (!this.warm) startCompiling(r, [...draws.map((d) => d.material), ...this.pipeline.materials]);
     const mask = Sculpture.mask(data);
     baker.begin(mask);
-    const solved = await this.solve(baker, stale);
+    const [solved, rehearsed] = await Promise.all([this.solve(baker, stale), this.warm || this.rehearse(draws, stale)]);
     mask.texture.dispose();
-    if (!solved) return;
+    if (!solved || !rehearsed || stale()) return;
     shared.tVolume.value = baker.volume.texture;
     shared.tLightmap.value = baker.lightmap;
-    performance.mark('xaos lit');
-
-    await others;
-    if (stale()) return;
-    performance.mark('xaos compiled');
-    if (!this.warm) {
-      // Drivers leave the last part of compiling to the first draw. Get it over with here.
-      for (const d of draws) {
-        const { material, visible } = d.mesh;
-        d.mesh.material = d.material;
-        d.mesh.visible = true;
-        if (d.variant === 'PROBE') {
-          r.setRenderTarget(sculpture.probe, 0);
-          r.render(d.mesh, camera);
-        } else this.pipeline.warm(d.mesh, camera, d.variant);
-        d.mesh.material = material;
-        d.mesh.visible = visible;
-        await breathe();
-        if (stale()) return;
-      }
-    }
 
     // Photograph the empty garage for the chrome.
     garage.setPass('PROBE');
@@ -329,6 +311,31 @@ export class Entrance {
     this.warm = true;
     performance.mark('xaos ready');
     this.start();
+  }
+
+  /**
+   * Drivers leave the last part of compiling to the first draw, so every mesh is drawn
+   * once with everything it will ever wear, one pixel of it, out of sight.
+   */
+  private async rehearse(draws: Draw[], stale: () => boolean): Promise<boolean> {
+    const { renderer: r, camera } = this;
+    for (const { mesh, material, variant } of draws) {
+      await compiled(r, material, stale);
+      if (stale()) return false;
+      const { material: worn, visible } = mesh;
+      mesh.material = material;
+      mesh.visible = true;
+      if (variant === 'PROBE') {
+        r.setRenderTarget(this.world!.sculpture.probe, 0);
+        r.render(mesh, camera);
+      } else this.pipeline.warm(mesh, camera, variant);
+      mesh.material = worn;
+      mesh.visible = visible;
+      await breathe();
+    }
+    for (const m of this.pipeline.materials) await compiled(r, m, stale);
+    performance.mark('xaos compiled');
+    return !stale();
   }
 
   /** Bakes in slices of about ten milliseconds, so the dust keeps drifting. False if abandoned. */
@@ -354,6 +361,7 @@ export class Entrance {
       steps = Math.max(1, Math.min(16, Math.round((steps * 10) / Math.max(1, now - Math.max(since, last)))));
       last = now;
     }
+    performance.mark('xaos lit');
     return true;
   }
 
@@ -378,8 +386,9 @@ export class Entrance {
   }
 
   private start(): void {
+    // The dark beginning has been playing since the page opened.
     this.phase = 'opening';
-    this.t = 0;
+    this.shown = 0;
     this.governor.reset();
     if (this.relight >= 0) {
       // Rebuilt after the screen was turned: skip the approach, just bring the lights back.
@@ -436,6 +445,8 @@ export class Entrance {
     // The opening runs on the wall clock even when motion is reduced.
     const wasOpening = this.phase === 'opening';
     this.t += wasOpening ? dt : step;
+    if (this.phase === 'forging') this.t = Math.min(this.t, DARK);
+    else this.shown += dt;
     if (this.phase === 'idle') this.idle += dt;
     if (wasOpening && this.t >= OPENING) {
       this.phase = 'idle';
@@ -581,10 +592,9 @@ export class Entrance {
       l.level[2] = 0.86 + 0.14 * noise1(this.clock * 0.6, 43);
       l.level[1] = 1 + 0.12 * noise1(this.clock * 0.11, 44);
     }
-    if (this.relight >= 0) {
-      const k = smoothstep(0.2, 2.6, this.idle);
-      l.level = [l.level[0] * k, l.level[1] * k, l.level[2] * k, l.level[3] * k];
-    }
+    // Nothing snaps into view when a build finishes.
+    const k = this.relight >= 0 ? smoothstep(0.2, 2.6, this.idle) : smoothstep(0, 0.5, this.shown);
+    if (k < 1) l.level = [l.level[0] * k, l.level[1] * k, l.level[2] * k, l.level[3] * k];
     if (x) {
       const f = 1 + 1.3 * x.flash;
       l.level = [l.level[0] * x.light * f, l.level[1] * x.light, l.level[2] * Math.min(1, x.light * 1.3), l.level[3] * x.light * f];
@@ -739,6 +749,7 @@ export class Entrance {
   seek(t: number): void {
     this.replay();
     this.t = t;
+    this.shown = 9;
     this.rig.cut();
   }
 

@@ -4,7 +4,7 @@ import { rawMaterial } from '../core/gpu.ts';
 import type { Draw, Uniforms } from '../core/gpu.ts';
 import { mulberry32, range } from '../core/random.ts';
 import type { Rng } from '../core/random.ts';
-import { LIT_FRAG, LIT_VERT } from '../glsl/lit.ts';
+import { LIT_FRAG, LIT_VERT, passUniform } from '../glsl/lit.ts';
 import type { SharedUniforms } from '../glsl/lit.ts';
 import { LIGHTS_GLSL, lightUniforms } from '../world/lights.glsl.ts';
 import { BLAST_GLSL, CHROME_GLSL } from './chrome.material.ts';
@@ -69,13 +69,12 @@ void main() {
   vec3 r = reflect(-v, n);
   float foot = min(max(length(dFdx(r)), length(dFdy(r))), 0.5);
   vec3 c = surroundings(vW, r, max(foot * 0.5, 0.03)) * fresnel(max(dot(n, v), 0.02), 0.12);
-#if defined(REFLECTION)
-  float T;
-  vec4 s = fogSteps(vW, T);
-  outColor = vec4(c * uPresence * T + mixGroups(s), 1.0);
-#else
   outColor = vec4(c * uPresence, 0.0);
-#endif
+  if (REFLECTION) {
+    float T;
+    vec4 s = fogSteps(vW, T);
+    outColor = vec4(outColor.rgb * T + mixGroups(s), 1.0);
+  }
 }`;
 
 /** An irregular sliver: two uneven pyramids sharing a crooked waist. Flat shaded. */
@@ -162,9 +161,8 @@ export class Debris {
       rawMaterial({
         vertexShader: VERT,
         fragmentShader: FRAG,
-        defines: v === 'REFLECTION' ? { REFLECTION: 1 } : {},
         side: DoubleSide,
-        uniforms: { ...shared, ...lightUniforms, ...sculpture },
+        uniforms: { ...passUniform(v), ...shared, ...lightUniforms, ...sculpture },
       });
     this.beauty = make('BEAUTY');
     this.mirror = make('REFLECTION');

@@ -1,10 +1,9 @@
 import { Group, Mesh } from 'three';
 import type { BufferGeometry, CanvasTexture, Material } from 'three';
 import type { Draw } from '../core/gpu.ts';
-import type { SharedUniforms } from '../glsl/lit.ts';
+import type { SharedUniforms, Variant } from '../glsl/lit.ts';
 import { buildArchitecture } from './architecture.ts';
 import { createConcreteMaterial } from './concrete.material.ts';
-import type { Variant } from './concrete.material.ts';
 import { createFloorMaterial } from './floor.material.ts';
 import type { Chart } from './layout.ts';
 import { buildMarkings, createDecalMaterial } from './markings.ts';
@@ -33,8 +32,8 @@ export class Garage {
     this.add(arch.shell, { BEAUTY: concrete('BEAUTY'), REFLECTION: concrete('REFLECTION'), PROBE: concrete('PROBE') }, 0);
     this.add(arch.floor, { BEAUTY: createFloorMaterial(shared, tex, marks.floor, 'BEAUTY'), PROBE: createFloorMaterial(shared, tex, marks.floor, 'PROBE') }, 1);
     this.add(props.geometry, { BEAUTY: createPropMaterial(shared, 'BEAUTY'), REFLECTION: createPropMaterial(shared, 'REFLECTION'), PROBE: createPropMaterial(shared, 'PROBE') }, 0);
-    this.add(marks.geometry, { BEAUTY: createDecalMaterial(shared, tex, marks.atlas, false), REFLECTION: createDecalMaterial(shared, tex, marks.atlas, true) }, 2);
-    this.add(props.emitters, { BEAUTY: createEmitterMaterial(shared, false), REFLECTION: createEmitterMaterial(shared, true) }, 0);
+    this.add(marks.geometry, { BEAUTY: createDecalMaterial(shared, tex, marks.atlas, 'BEAUTY'), REFLECTION: createDecalMaterial(shared, tex, marks.atlas, 'REFLECTION') }, 2);
+    this.add(props.emitters, { BEAUTY: createEmitterMaterial(shared, 'BEAUTY'), REFLECTION: createEmitterMaterial(shared, 'REFLECTION') }, 0);
     this.setPass('BEAUTY');
   }
 
