@@ -1,0 +1,24 @@
+{
+  "name": "xaos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "XAOS album site. Chapter 0: the entrance.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:single": "tsc --noEmit && vite build --mode single",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.188.0",
+    "puppeteer-core": "26.3.0",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vite-plugin-singlefile": "2.3.4"
+  }
+}
