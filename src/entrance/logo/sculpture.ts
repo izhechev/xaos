@@ -20,9 +20,9 @@ import {
   Vector4,
   WebGLCubeRenderTarget,
 } from 'three';
-import type { RawShaderMaterial, Scene, Texture, WebGLRenderer, WebGLRenderTarget } from 'three';
+import type { Object3D, RawShaderMaterial, Scene, Texture, WebGLRenderer, WebGLRenderTarget } from 'three';
 import { FullscreenPass, makeTarget } from '../core/gpu.ts';
-import type { Uniforms } from '../core/gpu.ts';
+import type { Draw, Uniforms } from '../core/gpu.ts';
 import { mulberry32, range } from '../core/random.ts';
 import { COMMON, NOISE, PRECISION } from '../glsl/common.ts';
 import type { SharedUniforms } from '../glsl/lit.ts';
@@ -146,6 +146,21 @@ export function createSculptureUniforms(): Uniforms {
   };
 }
 
+function solidGeometry(position: Float32Array, index: Uint32Array): BufferGeometry {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(position, 4));
+  g.setIndex(new BufferAttribute(index, 1));
+  return g;
+}
+
+function shardGeometry(position: Float32Array, face: Float32Array, piece: Float32Array): BufferGeometry {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(position, 3));
+  g.setAttribute('aFace', new BufferAttribute(face, 3));
+  g.setAttribute('aPiece', new BufferAttribute(piece, 4));
+  return g;
+}
+
 export interface SculptureOptions {
   probeSize: number;
   selfSteps: number;
@@ -153,37 +168,80 @@ export interface SculptureOptions {
   subsamples: number;
 }
 
+/**
+ * The lettering. Made in two steps, because the shaders take as long to compile as
+ * the metal takes to forge: the constructor builds an empty mould, pour() fills it.
+ */
 export class Sculpture {
   /** Points on the metal that drops can form on. */
-  readonly tips: Vector3[];
+  tips: Vector3[] = [];
   /** The whole object. */
   readonly mesh: Mesh;
   /** The same object, already broken. Only one of the two is ever visible. */
   readonly shards: Mesh;
   readonly probe: WebGLCubeRenderTarget;
-  readonly box: Vector4;
   private readonly materials;
-  private readonly disposables: { dispose(): void }[] = [];
-  private form: WebGLRenderTarget;
+  private readonly liquid: WebGLRenderTarget;
+  private readonly scratch: CanvasTexture;
+  /** What belongs to the shape poured last. */
+  private metal: { dispose(): void }[] = [];
 
-  constructor(renderer: WebGLRenderer, shared: SharedUniforms, readonly uniforms: Uniforms, data: ForgeOutput, o: SculptureOptions) {
+  constructor(renderer: WebGLRenderer, shared: SharedUniforms, readonly uniforms: Uniforms, o: SculptureOptions) {
+    this.liquid = makeTarget(512, 512, { mips: true, repeat: true });
+    const lp = new FullscreenPass(LIQUID_FRAG, {});
+    lp.render(renderer, this.liquid);
+    lp.dispose();
+    this.scratch = scratchTexture(1024);
+    this.probe = new WebGLCubeRenderTarget(o.probeSize, {
+      type: HalfFloatType,
+      format: RGBAFormat,
+      generateMipmaps: true,
+      minFilter: LinearMipmapLinearFilter,
+      magFilter: LinearFilter,
+    });
+    this.probe.texture.colorSpace = NoColorSpace;
+    this.set('tLiquid', this.liquid.texture);
+    this.set('tScratch', this.scratch);
+    this.set('tProbe', this.probe.texture);
+    this.set('uProbeSize', o.probeSize);
+
+    const make = (variant: 'BEAUTY' | 'REFLECTION', shards: boolean): RawShaderMaterial =>
+      createChromeMaterial(shared, this.uniforms, { variant, shards, selfSteps: variant === 'BEAUTY' && !shards ? o.selfSteps : 0, haze: o.haze && variant === 'BEAUTY', subsamples: variant === 'BEAUTY' ? (shards ? Math.min(2, o.subsamples) : o.subsamples) : 1 });
+    this.materials = { solid: { BEAUTY: make('BEAUTY', false), REFLECTION: make('REFLECTION', false) }, shards: { BEAUTY: make('BEAUTY', true), REFLECTION: make('REFLECTION', true) } };
+    // One degenerate triangle each, laid out like the real thing.
+    this.mesh = new Mesh(solidGeometry(new Float32Array(12), new Uint32Array(3)), this.materials.solid.BEAUTY);
+    this.shards = new Mesh(shardGeometry(new Float32Array(9), new Float32Array(9), new Float32Array(12)), this.materials.shards.BEAUTY);
+    this.shards.visible = false;
+    this.mesh.frustumCulled = this.shards.frustumCulled = false;
+  }
+
+  private set(name: string, value: unknown): void {
+    this.uniforms[name]!.value = value;
+  }
+
+  /** Every mesh with every material it is ever drawn with. */
+  get draws(): Draw[] {
+    const { solid, shards } = this.materials;
+    return (['BEAUTY', 'REFLECTION'] as const).flatMap((variant) => [
+      { mesh: this.mesh, variant, material: solid[variant] },
+      { mesh: this.shards, variant, material: shards[variant] },
+    ]);
+  }
+
+  /** Pours a new shape. */
+  pour(renderer: WebGLRenderer, data: ForgeOutput): void {
+    this.melt();
     const [bx, by, bw, bh] = data.box;
     this.tips = data.tips.map(([x, y]) => new Vector3(x, y, 0));
-    this.box = new Vector4(bx, by, 1 / bw, 1 / bh);
 
     const raw = new DataTexture(data.height as Float32Array<ArrayBuffer>, data.texW, data.texH, RedFormat, FloatType);
     raw.minFilter = raw.magFilter = NearestFilter;
     raw.needsUpdate = true;
-    this.form = makeTarget(data.texW, data.texH, { mips: true, anisotropy: 4 });
+    const form = makeTarget(data.texW, data.texH, { mips: true, anisotropy: 4 });
     const pass = new FullscreenPass(FORM_FRAG, { tHeight: { value: raw }, uCell: { value: bw / (data.texW - 1) } });
-    pass.render(renderer, this.form);
+    pass.render(renderer, form);
     pass.dispose();
     raw.dispose();
-
-    const liquid = makeTarget(512, 512, { mips: true, repeat: true });
-    const lp = new FullscreenPass(LIQUID_FRAG, {});
-    lp.render(renderer, liquid);
-    lp.dispose();
 
     const flow = new DataTexture(data.flow as Uint8Array<ArrayBuffer>, data.flowW, data.flowH, RGBAFormat);
     flow.minFilter = flow.magFilter = LinearFilter;
@@ -198,42 +256,20 @@ export class Sculpture {
     sdf.minFilter = sdf.magFilter = LinearFilter;
     sdf.needsUpdate = true;
 
-    const scratch = scratchTexture(1024);
-    this.probe = new WebGLCubeRenderTarget(o.probeSize, {
-      type: HalfFloatType,
-      format: RGBAFormat,
-      generateMipmaps: true,
-      minFilter: LinearMipmapLinearFilter,
-      magFilter: LinearFilter,
-    });
-    this.probe.texture.colorSpace = NoColorSpace;
-    this.disposables.push(liquid, flow, sdf, scratch, this.probe, this.form);
+    this.set('tForm', form.texture);
+    this.set('tFlow', flow);
+    this.set('tSdf', sdf);
+    this.set('uSculptureBox', new Vector4(bx, by, 1 / bw, 1 / bh));
+    this.set('uSculptureShadow', 1);
+    this.mesh.geometry = solidGeometry(data.solidPosition, data.solidIndex);
+    this.shards.geometry = shardGeometry(data.shards.position, data.shards.face, data.shards.piece);
+    this.metal = [form, flow, sdf];
+  }
 
-    const set = (name: string, value: unknown): void => void (uniforms[name]!.value = value);
-    set('tForm', this.form.texture);
-    set('tFlow', flow);
-    set('tSdf', sdf);
-    set('tLiquid', liquid.texture);
-    set('tScratch', scratch);
-    set('tProbe', this.probe.texture);
-    set('uProbeSize', o.probeSize);
-    set('uSculptureBox', this.box);
-    set('uSculptureShadow', 1);
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(data.solidPosition, 4));
-    g.setIndex(new BufferAttribute(data.solidIndex, 1));
-    const make = (variant: 'BEAUTY' | 'REFLECTION', shards: boolean): RawShaderMaterial =>
-      createChromeMaterial(shared, this.uniforms, { variant, shards, selfSteps: variant === 'BEAUTY' && !shards ? o.selfSteps : 0, haze: o.haze && variant === 'BEAUTY', subsamples: variant === 'BEAUTY' ? (shards ? Math.min(2, o.subsamples) : o.subsamples) : 1 });
-    this.materials = { solid: { BEAUTY: make('BEAUTY', false), REFLECTION: make('REFLECTION', false) }, shards: { BEAUTY: make('BEAUTY', true), REFLECTION: make('REFLECTION', true) } };
-    this.mesh = new Mesh(g, this.materials.solid.BEAUTY);
-    const sg = new BufferGeometry();
-    sg.setAttribute('position', new BufferAttribute(data.shards.position, 3));
-    sg.setAttribute('aFace', new BufferAttribute(data.shards.face, 3));
-    sg.setAttribute('aPiece', new BufferAttribute(data.shards.piece, 4));
-    this.shards = new Mesh(sg, this.materials.shards.BEAUTY);
-    this.shards.visible = false;
-    this.mesh.frustumCulled = this.shards.frustumCulled = false;
-    this.disposables.push(g, sg, ...Object.values(this.materials.solid), ...Object.values(this.materials.shards));
+  private melt(): void {
+    this.mesh.geometry.dispose();
+    this.shards.geometry.dispose();
+    this.metal.splice(0).forEach((d) => d.dispose());
   }
 
   /** What the light baker needs to cast the lettering's shadow. */
@@ -259,16 +295,18 @@ export class Sculpture {
   }
 
   /** Photographs the garage, one light circuit per channel, for the chrome to reflect. */
-  captureProbe(renderer: WebGLRenderer, scene: Scene, shared: SharedUniforms, at: Vector3): void {
+  captureProbe(renderer: WebGLRenderer, garage: Object3D, shared: SharedUniforms, at: Vector3): void {
     const cam = new CubeCamera(0.05, 120, this.probe);
     cam.position.copy(at);
     cam.updateMatrixWorld(true);
     shared.uEye.value.copy(at);
     (this.uniforms['uProbePos']!.value as Vector3).copy(at);
-    cam.update(renderer, scene);
+    // Takes anything that can be rendered, whatever its type says.
+    cam.update(renderer, garage as Scene);
   }
 
   dispose(): void {
-    this.disposables.forEach((d) => d.dispose());
+    this.melt();
+    [this.liquid, this.scratch, this.probe, ...this.draws.map((d) => d.material)].forEach((d) => d.dispose());
   }
 }

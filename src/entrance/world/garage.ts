@@ -1,5 +1,6 @@
 import { Group, Mesh } from 'three';
 import type { BufferGeometry, CanvasTexture, Material } from 'three';
+import type { Draw } from '../core/gpu.ts';
 import type { SharedUniforms } from '../glsl/lit.ts';
 import { buildArchitecture } from './architecture.ts';
 import { createConcreteMaterial } from './concrete.material.ts';
@@ -54,8 +55,9 @@ export class Garage {
     }
   }
 
-  get triangles(): number {
-    return this.parts.reduce((n, p) => n + (p.mesh.geometry.index?.count ?? 0) / 3, 0);
+  /** Every mesh with every material it is ever drawn with. */
+  get draws(): Draw[] {
+    return this.parts.flatMap(({ mesh, materials }) => (Object.entries(materials) as [Variant, Material][]).map(([variant, material]) => ({ mesh, variant, material })));
   }
 
   dispose(): void {

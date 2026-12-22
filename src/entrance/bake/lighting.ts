@@ -256,6 +256,7 @@ export class LightBaker {
   private readonly denoise: RawShaderMaterial;
   private readonly slice: FullscreenPass;
   private readonly camera = new Camera();
+  private readonly sculpture = { tSculpture: { value: null as Texture | null }, uSculptureBox: { value: new Vector4() }, uHasSculpture: { value: 0 } };
   private pass = 0;
   private z = 0;
   private denoised = 0;
@@ -264,7 +265,6 @@ export class LightBaker {
     private readonly renderer: WebGLRenderer,
     charts: Chart[],
     private readonly o: BakeOptions,
-    mask: SculptureMask | null,
   ) {
     const w = ATLAS.w * o.scale;
     const h = ATLAS.h * o.scale;
@@ -272,9 +272,7 @@ export class LightBaker {
     this.b = makeTarget(w, h);
     const scene = {
       ...lightUniforms,
-      tSculpture: { value: mask?.texture ?? null },
-      uSculptureBox: { value: mask?.box ?? new Vector4() },
-      uHasSculpture: { value: mask ? 1 : 0 },
+      ...this.sculpture,
       uInset: { value: 0.5 / o.scale },
       uRowsN: { value: G.rows },
     };
@@ -316,29 +314,28 @@ export class LightBaker {
       uSlice: { value: 0 },
       uCell: { value: new Vector3(1 / vx, 1 / vy, 1 / vz) },
     });
-    for (const t of [this.a, this.b]) {
-      renderer.setRenderTarget(t);
-      renderer.setClearColor(0x000000, 0);
-      renderer.clear();
-    }
   }
 
   get lightmap(): Texture {
     return this.a.texture;
   }
 
-  get progress(): number {
-    const slices = this.o.volume[2];
-    return (this.pass + this.denoised + (this.z / slices) * 8) / (this.o.passes + 2 + 8);
+  get materials(): RawShaderMaterial[] {
+    return [this.gather, this.denoise, this.slice.material];
   }
 
-  /** Compiles the solver without blocking the page. */
-  async prepare(): Promise<void> {
-    for (const m of [this.gather, this.denoise]) {
-      this.mesh.material = m;
-      await this.renderer.compileAsync(this.mesh, this.camera);
+  /** Starts over, with this shape hanging in the room. */
+  begin(mask: SculptureMask): void {
+    this.sculpture.tSculpture.value = mask.texture;
+    this.sculpture.uSculptureBox.value.copy(mask.box);
+    this.sculpture.uHasSculpture.value = 1;
+    this.pass = this.z = this.denoised = 0;
+    const r = this.renderer;
+    for (const t of [this.a, this.b]) {
+      r.setRenderTarget(t);
+      r.setClearColor(0x000000, 0);
+      r.clear();
     }
-    await this.slice.compile(this.renderer);
   }
 
   /** Runs one small slice of work. Returns true when everything is solved. */
@@ -388,18 +385,8 @@ export class LightBaker {
     this.b = t;
   }
 
-  /** Frees everything only the baker needed. */
-  finish(): void {
-    this.b.dispose();
-    this.gather.dispose();
-    this.denoise.dispose();
-    this.slice.dispose();
-    this.mesh.geometry.dispose();
-  }
-
   dispose(): void {
-    this.a.dispose();
-    this.volume.dispose();
+    [this.a, this.b, this.volume, this.gather, this.denoise, this.slice, this.mesh.geometry].forEach((d) => d.dispose());
   }
 }
 

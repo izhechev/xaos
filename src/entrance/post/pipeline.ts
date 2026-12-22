@@ -1,5 +1,5 @@
 import { DepthTexture, HalfFloatType, Matrix4, UnsignedIntType, Vector2, Vector3, WebGLRenderTarget } from 'three';
-import type { IUniform, PerspectiveCamera, Scene, Texture, WebGLRenderer } from 'three';
+import type { IUniform, Material, Object3D, PerspectiveCamera, Scene, Texture, WebGLRenderer } from 'three';
 import { FogPass } from '../atmosphere/fog.ts';
 import { FullscreenPass, makeTarget } from '../core/gpu.ts';
 import { COMMON, PRECISION } from '../glsl/common.ts';
@@ -367,6 +367,25 @@ export class Pipeline {
     (u['uClip']!.value as Vector2).set(camera.near, camera.far);
     this.resolve.render(r, this.hdr);
     this.print(grade, vanishing, target);
+  }
+
+  /** The passes that only run once there is a room to look at. */
+  get materials(): Material[] {
+    return [...this.fog.materials, this.resolve.material];
+  }
+
+  /**
+   * Draws one object into the target it will be drawn into later, out of sight and
+   * only one pixel of it. Drivers leave the last part of compiling to the first draw.
+   */
+  warm(object: Object3D, camera: PerspectiveCamera, variant: 'BEAUTY' | 'REFLECTION'): void {
+    const t = variant === 'BEAUTY' ? this.main : this.reflection;
+    t.scissorTest = true;
+    t.scissor.set(0, 0, 1, 1);
+    this.renderer.setRenderTarget(t);
+    this.renderer.render(object, camera);
+    t.scissorTest = false;
+    t.scissor.set(0, 0, t.width, t.height);
   }
 
   /** Only what floats in the air, on black. Used while the garage is still being built. */

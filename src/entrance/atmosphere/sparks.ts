@@ -71,7 +71,7 @@ void main() { o = vec4(vC * max(exp(-dot(vQ, vQ) * 3.6) - 0.027, 0.0), 0.0); }`;
 export class Sparks {
   readonly mesh: Mesh;
   readonly uniforms: Uniforms = { uSparkTime: { value: 99 }, uPixel: { value: [1, 1] } };
-  private readonly material: RawShaderMaterial;
+  readonly material: RawShaderMaterial;
 
   constructor(shared: SharedUniforms, count = 34) {
     const g = new InstancedBufferGeometry();

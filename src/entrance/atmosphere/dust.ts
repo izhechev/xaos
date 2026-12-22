@@ -140,7 +140,7 @@ void main() {
 export class Dust {
   readonly mesh: Mesh;
   readonly uniforms: Uniforms;
-  private readonly material: RawShaderMaterial;
+  readonly material: RawShaderMaterial;
 
   constructor(shared: SharedUniforms, sculpture: Uniforms, wind: Uniforms, count: number) {
     const g = new InstancedBufferGeometry();

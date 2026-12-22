@@ -1,10 +1,11 @@
-import { Data3DTexture, DataTexture, LinearSRGBColorSpace, PerspectiveCamera, Scene, Vector3, Vector4, WebGLRenderer } from 'three';
+import { Data3DTexture, DataTexture, Group, LinearSRGBColorSpace, PerspectiveCamera, Scene, Vector3, Vector4, WebGLRenderer } from 'three';
 import { Dust } from './atmosphere/dust.ts';
 import { Sparks } from './atmosphere/sparks.ts';
 import { EntranceAudio } from './audio/engine.ts';
 import type { SoundBank } from './audio/synth.ts';
 import { LightBaker } from './bake/lighting.ts';
-import type { Uniforms } from './core/gpu.ts';
+import { compileAll } from './core/gpu.ts';
+import type { Draw, Uniforms } from './core/gpu.ts';
 import { Pointer } from './core/pointer.ts';
 import { Governor, pickQuality } from './core/quality.ts';
 import type { Quality, Tier } from './core/quality.ts';
@@ -59,14 +60,17 @@ const COLOUR = [new Vector3(0.80, 1.0, 0.875), new Vector3(0.62, 0.80, 1.0), new
 /** Working level of each circuit at 1. */
 const POWER = [1.0, 1.0, 0.95, 0.72] as const;
 
+/** Made once: none of it depends on which way up the screen is. */
 interface World {
   garage: Garage;
   sculpture: Sculpture;
   debris: Debris;
   baker: LightBaker;
+  /** Sculpture and debris, so they can step out while the empty garage is photographed. */
+  metal: Group;
 }
 
-const nextFrame = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+const breathe = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 export class Entrance {
   phase: Phase = 'forging';
@@ -97,6 +101,8 @@ export class Entrance {
   private portrait: boolean | null = null;
   /** Counts builds, so that one overtaken by a newer one can tell. */
   private builds = 0;
+  /** Every shader has been compiled and drawn with once. */
+  private warm = false;
   /** Stand-ins until the light has been solved. */
   private readonly unlit = { volume: new Data3DTexture(new Uint8Array(4), 1, 1, 1), map: new DataTexture(new Uint8Array(4), 1, 1) };
 
@@ -159,11 +165,12 @@ export class Entrance {
     r.domElement.addEventListener('webglcontextlost', (e) => this.lose(e), { signal: this.abort.signal });
     r.domElement.addEventListener('webglcontextrestored', () => this.recover(), { signal: this.abort.signal });
 
+    this.ready = this.build();
+    // Second in the worker's queue: nobody can hear it before they have clicked.
     void this.workshop.sound().then((b) => {
       this.bank = b;
       this.tune();
     });
-    this.ready = this.build();
     if (o.autoplay !== false) {
       this.last = performance.now();
       this.raf = requestAnimationFrame(this.loop);
@@ -186,12 +193,31 @@ export class Entrance {
     this.scene.add(this.dust.mesh, this.sparks.mesh);
   }
 
+  /** The rest of the scene, still in the dark. */
+  private furnish(): World {
+    const { renderer: r, quality: q, shared } = this;
+    const charts = buildCharts();
+    const garage = new Garage(shared, this.textures, charts, { lightmapScale: q.lightmapScale, floorMap: q.floorMap, anisotropy: q.anisotropy });
+    const sculpture = new Sculpture(r, shared, this.metal, { probeSize: q.probe, selfSteps: q.selfSteps, haze: q.haze, subsamples: q.subsamples });
+    const debris = new Debris(shared, this.metal, q.debris);
+    const baker = new LightBaker(r, charts, { scale: q.lightmapScale, passes: q.bakePasses, volume: q.volume });
+    const metal = new Group();
+    metal.add(sculpture.mesh, sculpture.shards, debris.group);
+    garage.root.add(metal);
+    return { garage, sculpture, debris, baker, metal };
+  }
+
+  /** Everything that lives on the GPU. */
   private strip(): void {
+    const w = this.world;
+    if (w) {
+      this.scene.remove(w.garage.root);
+      [w.garage, w.sculpture, w.debris, w.baker].forEach((d) => d.dispose());
+      this.world = null;
+    }
+    this.warm = false;
     this.scene.remove(this.dust.mesh, this.sparks.mesh);
-    this.dust.dispose();
-    this.sparks.dispose();
-    this.pipeline.dispose();
-    this.textures.dispose();
+    [this.dust, this.sparks, this.pipeline, this.textures].forEach((d) => d.dispose());
   }
 
   /** Phones take the GPU away from pages in the background, and everything on it. */
@@ -200,7 +226,6 @@ export class Entrance {
     this.lost = true;
     this.builds++;
     if (this.phase === 'leaving') this.finish();
-    this.teardown();
     this.strip();
   }
 
@@ -215,7 +240,7 @@ export class Entrance {
 
   /** Lights out, forge again, lights on. Without the approach if the visitor has already had it. */
   private rebuild(): void {
-    this.teardown();
+    if (this.world) this.scene.remove(this.world.garage.root);
     if (this.phase === 'idle') this.relight = 0;
     this.phase = 'forging';
     this.idle = 0;
@@ -223,20 +248,18 @@ export class Entrance {
     void this.build();
   }
 
-  /** Forges the sculpture and solves the light, a slice at a time so the dust never stutters. */
+  /**
+   * Forges the lettering, solves the light and gets every shader through its first
+   * draw, while there is only dust to see. Whatever can overlap does: the metal is
+   * forged in a worker while the driver compiles on its own threads.
+   */
   private async build(): Promise<void> {
-    const { renderer: r, quality: q, shared } = this;
+    const { renderer: r, quality: q, shared, camera } = this;
     const run = ++this.builds;
-    const made: { dispose(): void }[] = [];
-    /** Overtaken by a newer build, or no longer wanted: throw away what there is so far. */
-    const stale = (): boolean => {
-      if (!this.disposed && run === this.builds) return false;
-      for (const m of made.splice(0)) m.dispose();
-      return true;
-    };
-    const portrait = (this.portrait = isPortrait(this.camera.aspect));
+    const stale = (): boolean => this.disposed || run !== this.builds;
+    const portrait = (this.portrait = isPortrait(camera.aspect));
     const centre: [number, number] = [0, portrait ? 2.5 : 2.05];
-    const data = await this.workshop.forge({
+    const forging = this.workshop.forge({
       lockup: portrait ? LOCKUP_STACK : LOCKUP_LINE,
       centre,
       texels: q.texels,
@@ -244,57 +267,114 @@ export class Entrance {
       shardCell: q.shardCell,
       pieces: q.pieces,
     });
+    await breathe();
+    if (stale()) return;
+    const w = (this.world ??= this.furnish());
+    const { garage, sculpture, debris, baker } = w;
+    const draws: Draw[] = [
+      ...garage.draws,
+      ...sculpture.draws,
+      ...debris.draws,
+      { mesh: this.dust.mesh, variant: 'BEAUTY', material: this.dust.material },
+      { mesh: this.sparks.mesh, variant: 'BEAUTY', material: this.sparks.material },
+    ];
+    const solver = this.warm ? null : compileAll(r, baker.materials, stale);
+    const others = this.warm ? null : compileAll(r, [...draws.map((d) => d.material), ...this.pipeline.materials], stale);
+
+    const data = await forging;
+    await solver;
     if (stale()) return;
     performance.mark('xaos forged');
-    const charts = buildCharts();
+    sculpture.pour(r, data);
+    debris.scatter(data);
     const mask = Sculpture.mask(data);
-    const baker = new LightBaker(r, charts, { scale: q.lightmapScale, passes: q.bakePasses, volume: q.volume }, mask);
-    made.push(baker, mask.texture);
-    if (this.o.autoplay !== false) await baker.prepare();
-    for (let done = false; !done; ) {
-      if (stale()) return;
-      const t = performance.now();
-      while (!done && performance.now() - t < 6) done = baker.step();
-      if (!done) await nextFrame();
-    }
-    baker.finish();
+    baker.begin(mask);
+    const solved = await this.solve(baker, stale);
     mask.texture.dispose();
-    performance.mark('xaos lit');
+    if (!solved) return;
     shared.tVolume.value = baker.volume.texture;
     shared.tLightmap.value = baker.lightmap;
-    await nextFrame();
-    if (stale()) return;
-    const garage = new Garage(shared, this.textures, charts, { lightmapScale: q.lightmapScale, floorMap: q.floorMap, anisotropy: q.anisotropy });
-    made.push(garage);
-    await nextFrame();
-    if (stale()) return;
-    const sculpture = new Sculpture(r, shared, this.metal, data, { probeSize: q.probe, selfSteps: q.selfSteps, haze: q.haze, subsamples: q.subsamples });
-    const debris = new Debris(shared, this.metal, data, q.debris);
-    made.length = 0;
-    (this.metal['uBlast']!.value as Vector3).set(0.15, centre[1] - 0.1, -0.75);
+    performance.mark('xaos lit');
 
-    // Photograph the empty garage for the chrome, then hang the sculpture in it.
-    const stage = new Scene();
-    stage.add(garage.root);
-    garage.setPass('PROBE');
-    garage.root.updateMatrixWorld(true);
-    sculpture.captureProbe(r, stage, shared, new Vector3(centre[0], centre[1], 0.5));
-    garage.root.add(sculpture.mesh, sculpture.shards, debris.group);
-    this.world = { garage, sculpture, debris, baker };
-    this.scene.add(garage.root);
-    // Compile everything now, broken pieces included, so nothing hitches later.
-    sculpture.mesh.visible = sculpture.shards.visible = true;
-    this.sparks.mesh.visible = true;
-    for (const v of ['REFLECTION', 'BEAUTY'] as const) {
-      this.setPass(v);
-      if (this.o.autoplay === false) r.compile(this.scene, this.camera);
-      else await r.compileAsync(this.scene, this.camera);
-      if (stale()) return;
-    }
-    this.sparks.mesh.visible = false;
-    sculpture.setBroken(false);
+    await others;
+    if (stale()) return;
     performance.mark('xaos compiled');
+    if (!this.warm) {
+      // Drivers leave the last part of compiling to the first draw. Get it over with here.
+      for (const d of draws) {
+        const { material, visible } = d.mesh;
+        d.mesh.material = d.material;
+        d.mesh.visible = true;
+        if (d.variant === 'PROBE') {
+          r.setRenderTarget(sculpture.probe, 0);
+          r.render(d.mesh, camera);
+        } else this.pipeline.warm(d.mesh, camera, d.variant);
+        d.mesh.material = material;
+        d.mesh.visible = visible;
+        await breathe();
+        if (stale()) return;
+      }
+    }
+
+    // Photograph the empty garage for the chrome.
+    garage.setPass('PROBE');
+    w.metal.visible = false;
+    garage.root.updateMatrixWorld(true);
+    sculpture.captureProbe(r, garage.root, shared, new Vector3(centre[0], centre[1], 0.5));
+    w.metal.visible = true;
+    (this.metal['uBlast']!.value as Vector3).set(0.15, centre[1] - 0.1, -0.75);
+    sculpture.setBroken(false);
+    this.scene.add(garage.root);
+    if (!this.warm && this.o.autoplay !== false) this.calibrate();
+    this.warm = true;
+    performance.mark('xaos ready');
     this.start();
+  }
+
+  /** Bakes in slices of about ten milliseconds, so the dust keeps drifting. False if abandoned. */
+  private async solve(baker: LightBaker, stale: () => boolean): Promise<boolean> {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const flying: { fence: WebGLSync | null; since: number }[] = [];
+    let steps = 2;
+    let last = 0;
+    for (let done = false; !done || flying.length; ) {
+      while (!done && flying.length < 2) {
+        const since = performance.now();
+        for (let i = 0; i < steps && !done; i++) done = baker.step();
+        flying.push({ fence: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), since });
+        gl.flush();
+      }
+      await breathe();
+      if (stale()) return false;
+      const { fence, since } = flying[0]!;
+      if (fence && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) continue;
+      gl.deleteSync(fence);
+      flying.shift();
+      const now = performance.now();
+      steps = Math.max(1, Math.min(16, Math.round((steps * 10) / Math.max(1, now - Math.max(since, last)))));
+      last = now;
+    }
+    return true;
+  }
+
+  /** Times a few whole frames in the dark, so the opening starts at a resolution this GPU can hold. */
+  private calibrate(): void {
+    const gl = this.renderer.getContext();
+    const pixel = new Uint8Array(4);
+    const time = (frames: number): number => {
+      const t = performance.now();
+      for (let i = 0; i < frames; i++) this.pipeline.render(this.scene, this.camera, { setPass: (v) => this.setPass(v) }, this.world!.garage.root, this.grade, this.rig.vanishing);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return (performance.now() - t) / frames;
+    };
+    // The first one still finds something to do for the first time.
+    time(1);
+    const t = performance.now();
+    let best = Infinity;
+    // A GPU that has been idling needs a moment to wake up: take the best of a few.
+    do best = Math.min(best, time(3));
+    while (performance.now() - t < 100);
+    if (this.governor.aim(best)) this.resize();
   }
 
   private start(): void {
@@ -318,27 +398,16 @@ export class Entrance {
     this.dust.mesh.visible = v === 'BEAUTY';
   }
 
-  private teardown(): void {
-    const w = this.world;
-    if (!w) return;
-    this.scene.remove(w.garage.root);
-    w.garage.dispose();
-    w.sculpture.dispose();
-    w.debris.dispose();
-    w.baker.dispose();
-    this.world = null;
-    this.shared.tVolume.value = this.unlit.volume;
-    this.shared.tLightmap.value = this.unlit.map;
-  }
-
   /* -------------------------------------------------------------- running */
 
   private readonly loop = (now: number): void => {
     this.raf = requestAnimationFrame(this.loop);
     const ms = now - this.last;
+    // Every other frame on a 120 Hz screen: a steady 60 looks better than whatever is left of 120.
+    if (ms < 9.5) return;
     this.last = now;
-    // After a hidden tab, carry on where we were.
-    this.step(Math.min(ms, 60) / 1000);
+    // After a hiccup, carry on where we were. Except during the exit, which has to keep up with its sound.
+    this.step(Math.min(ms, this.phase === 'leaving' ? 500 : 60) / 1000);
     if (this.phase !== 'forging' && this.governor.sample(ms)) this.resize();
   };
 
@@ -618,7 +687,7 @@ export class Entrance {
     const pixel = [1 / this.pipeline.width, 1 / this.pipeline.height];
     this.dust.uniforms['uPixel']!.value = pixel;
     this.sparks.uniforms['uPixel']!.value = pixel;
-    if (this.world) this.pipeline.render(this.scene, this.camera, { setPass: (v) => this.setPass(v) }, this.world.garage.root, this.grade, this.rig.vanishing);
+    if (this.world && this.phase !== 'forging') this.pipeline.render(this.scene, this.camera, { setPass: (v) => this.setPass(v) }, this.world.garage.root, this.grade, this.rig.vanishing);
     else this.pipeline.renderBare(this.scene, this.camera, this.grade);
   }
 
@@ -724,7 +793,6 @@ export class Entrance {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.abort.abort();
-    this.teardown();
     this.control.dispose();
     this.pointer.dispose();
     this.workshop.dispose();

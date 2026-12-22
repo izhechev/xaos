@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, Vector3 } from 'three';
 import type { RawShaderMaterial } from 'three';
 import { rawMaterial } from '../core/gpu.ts';
-import type { Uniforms } from '../core/gpu.ts';
+import type { Draw, Uniforms } from '../core/gpu.ts';
 import { mulberry32, range } from '../core/random.ts';
 import type { Rng } from '../core/random.ts';
 import { LIT_FRAG, LIT_VERT } from '../glsl/lit.ts';
@@ -148,25 +148,16 @@ function instance(base: BufferGeometry, home: number[], scale: number[], seed: n
 
 export class Debris {
   readonly group = new Group();
-  private readonly meshes: Mesh[] = [];
+  private readonly pieces: Mesh[] = [];
   private readonly beauty: RawShaderMaterial;
   private readonly mirror: RawShaderMaterial;
   /** The single drop that forms and falls. Instance 0 of its own mesh. */
   private readonly drop: Mesh;
   private readonly dropHome: InstancedBufferAttribute;
   private readonly dropScale: InstancedBufferAttribute;
+  private readonly ball = bead();
 
-  constructor(shared: SharedUniforms, sculpture: Uniforms, data: ForgeOutput, count: number) {
-    const r = mulberry32(606);
-    const t = data.shards.table;
-    const place = (): Vector3 => {
-      // Start on the metal, then step away from it: dense close in, sparse far out.
-      const k = Math.floor(r() * data.shards.count) * 4;
-      const d = 0.16 + Math.pow(r(), 2.4) * 1.5;
-      const a = r() * Math.PI * 2;
-      const z = range(r, -0.7, 0.9);
-      return new Vector3(t[k]! + Math.cos(a) * d, Math.max(0.35, Math.min(4.5, t[k + 1]! + Math.sin(a) * d * 0.8)), z * (0.35 + d));
-    };
+  constructor(shared: SharedUniforms, sculpture: Uniforms, private readonly count: number) {
     const make = (v: 'BEAUTY' | 'REFLECTION'): RawShaderMaterial =>
       rawMaterial({
         vertexShader: VERT,
@@ -177,12 +168,40 @@ export class Debris {
       });
     this.beauty = make('BEAUTY');
     this.mirror = make('REFLECTION');
-    const add = (g: InstancedBufferGeometry): Mesh => {
-      const m = new Mesh(g, this.beauty);
-      m.frustumCulled = false;
-      this.meshes.push(m);
-      this.group.add(m);
-      return m;
+    const g = instance(this.ball, [0, -5, 0], [0.01, 0.01, 0.01], [0.5, 0.5, 0.5, -1]);
+    this.dropHome = g.getAttribute('aHome') as InstancedBufferAttribute;
+    this.dropScale = g.getAttribute('aScale') as InstancedBufferAttribute;
+    this.drop = this.mesh(g);
+    this.drop.visible = false;
+  }
+
+  private mesh(g: InstancedBufferGeometry): Mesh {
+    const m = new Mesh(g, this.beauty);
+    m.frustumCulled = false;
+    this.group.add(m);
+    return m;
+  }
+
+  get draws(): Draw[] {
+    return [
+      { mesh: this.drop, variant: 'BEAUTY', material: this.beauty },
+      { mesh: this.drop, variant: 'REFLECTION', material: this.mirror },
+    ];
+  }
+
+  /** Hangs the pieces around a freshly poured sculpture. */
+  scatter(data: ForgeOutput): void {
+    this.clear();
+    const { count } = this;
+    const r = mulberry32(606);
+    const t = data.shards.table;
+    const place = (): Vector3 => {
+      // Start on the metal, then step away from it: dense close in, sparse far out.
+      const k = Math.floor(r() * data.shards.count) * 4;
+      const d = 0.16 + Math.pow(r(), 2.4) * 1.5;
+      const a = r() * Math.PI * 2;
+      const z = range(r, -0.7, 0.9);
+      return new Vector3(t[k]! + Math.cos(a) * d, Math.max(0.35, Math.min(4.5, t[k + 1]! + Math.sin(a) * d * 0.8)), z * (0.35 + d));
     };
     const kinds = 3;
     for (let k = 0; k < kinds; k++) {
@@ -196,7 +215,7 @@ export class Debris {
         scale.push(s * range(r, 0.35, 0.9), s * range(r, 0.9, 2.3), s * range(r, 0.2, 0.7));
         seed.push(r(), r(), r(), r());
       }
-      add(instance(splinter(r), home, scale, seed));
+      this.pieces.push(this.mesh(instance(splinter(r), home, scale, seed)));
     }
     const home: number[] = [];
     const scale: number[] = [];
@@ -208,14 +227,14 @@ export class Debris {
       scale.push(s, s * range(r, 0.92, 1.12), s);
       seed.push(r(), r(), r(), r());
     }
-    const ball = bead();
-    add(instance(ball, home, scale, seed));
+    this.pieces.push(this.mesh(instance(this.ball, home, scale, seed)));
+  }
 
-    const dg = instance(ball, [0, -5, 0], [0.01, 0.01, 0.01], [0.5, 0.5, 0.5, -1]);
-    this.dropHome = dg.getAttribute('aHome') as InstancedBufferAttribute;
-    this.dropScale = dg.getAttribute('aScale') as InstancedBufferAttribute;
-    this.drop = add(dg);
-    this.drop.visible = false;
+  private clear(): void {
+    for (const m of this.pieces.splice(0)) {
+      this.group.remove(m);
+      m.geometry.dispose();
+    }
   }
 
   /** null hides it. stretch > 1 elongates. */
@@ -228,11 +247,12 @@ export class Debris {
   }
 
   setVariant(v: 'BEAUTY' | 'REFLECTION'): void {
-    for (const m of this.meshes) m.material = v === 'BEAUTY' ? this.beauty : this.mirror;
+    for (const m of [...this.pieces, this.drop]) m.material = v === 'BEAUTY' ? this.beauty : this.mirror;
   }
 
   dispose(): void {
-    for (const m of this.meshes) m.geometry.dispose();
+    this.clear();
+    this.drop.geometry.dispose();
     this.beauty.dispose();
     this.mirror.dispose();
   }

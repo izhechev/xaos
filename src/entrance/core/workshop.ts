@@ -29,7 +29,11 @@ export class Workshop {
   }
 
   private async run<T>(job: Record<string, unknown>, local: () => T): Promise<T> {
-    if (!this.worker) return local();
+    if (!this.worker) {
+      // Let the page draw something first.
+      await new Promise((r) => setTimeout(r, 0));
+      return local();
+    }
     const id = ++this.id;
     try {
       return await new Promise<T>((ok, fail) => {

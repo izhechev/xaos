@@ -1,5 +1,5 @@
 import { Data3DTexture, LinearFilter, Matrix4, RedFormat, RepeatWrapping, UnsignedByteType, Vector2 } from 'three';
-import type { Texture, WebGLRenderer, WebGLRenderTarget } from 'three';
+import type { Material, Texture, WebGLRenderer, WebGLRenderTarget } from 'three';
 import { FullscreenPass, makeTarget } from '../core/gpu.ts';
 import { mulberry32 } from '../core/random.ts';
 import { COMMON, PRECISION } from '../glsl/common.ts';
@@ -203,6 +203,10 @@ export class FogPass {
 
   get texture(): Texture {
     return this.a.texture;
+  }
+
+  get materials(): Material[] {
+    return [this.march.material, this.blur.material];
   }
 
   setSize(w: number, h: number): void {

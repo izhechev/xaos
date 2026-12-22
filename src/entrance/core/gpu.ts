@@ -15,7 +15,7 @@ import {
   UnsignedByteType,
   WebGLRenderTarget,
 } from 'three';
-import type { IUniform, RenderTarget, ShaderMaterialParameters, WebGLRenderer } from 'three';
+import type { IUniform, Material, RenderTarget, ShaderMaterialParameters, WebGLRenderer } from 'three';
 
 export type Uniforms = Record<string, IUniform>;
 
@@ -66,12 +66,32 @@ export class FullscreenPass {
     renderer.render(this.mesh, FullscreenPass.camera);
   }
 
-  async compile(renderer: WebGLRenderer): Promise<void> {
-    await renderer.compileAsync(this.mesh, FullscreenPass.camera);
-  }
-
   dispose(): void {
     this.material.dispose();
+  }
+}
+
+/** One mesh as one pass sees it. */
+export interface Draw {
+  mesh: Mesh;
+  variant: 'BEAUTY' | 'REFLECTION' | 'PROBE';
+  material: Material;
+}
+
+/**
+ * Starts compiling everything at once, so the driver can use all its threads, and
+ * resolves when the last one is done. Unlike compileAsync it survives being abandoned.
+ */
+export async function compileAll(renderer: WebGLRenderer, materials: Material[], abandoned: () => boolean): Promise<void> {
+  const all = new Mesh(new BufferGeometry(), materials);
+  const waiting = new Set(renderer.compile(all, new Camera()));
+  for (;;) {
+    for (const m of waiting) {
+      const { currentProgram: program } = renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } };
+      if (!program || program.isReady()) waiting.delete(m);
+    }
+    if (!waiting.size || abandoned()) return;
+    await new Promise((r) => setTimeout(r, 8));
   }
 }
 

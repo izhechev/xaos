@@ -138,43 +138,74 @@ export function pickQuality(renderer: WebGLRenderer, wanted: Tier | 'auto'): Qua
 
 /**
  * Keeps the frame rate by giving up pixels, never effects. Drops fast when frames
- * run long; tries one cautious step back up after a long calm stretch.
+ * run long, climbs back carefully after a calm stretch, and leaves the picture alone
+ * where fewer pixels turn out not to help.
  */
 export class Governor {
   scale = 1;
+  private readonly min: number;
+  private ceiling = 1;
   private sum = 0;
   private n = 0;
   private calm = 0;
   private raised = false;
+  /** Frame time and scale before the last big drop, to see whether it was any use. */
+  private before: { ms: number; scale: number } | null = null;
+  private fixed = false;
 
-  constructor(private readonly min: number) {}
+  constructor(min: number) {
+    this.min = min;
+  }
+
+  /** Starts from a measured frame time instead of waiting for frames to run late. */
+  aim(ms: number): boolean {
+    const s = Math.min(1, Math.max(this.min, Math.sqrt(14 / ms)));
+    if (s > 0.96) return false;
+    this.scale = s;
+    return true;
+  }
 
   /** Returns true when the resolution should change. */
   sample(ms: number): boolean {
     // Tab switches and garbage collection say nothing about the GPU.
-    if (ms > 250) return false;
+    if (ms > 250 || this.fixed) return false;
     this.sum += ms;
     if (++this.n < 45) return false;
     const avg = this.sum / this.n;
     this.sum = 0;
     this.n = 0;
+    const { before } = this;
+    this.before = null;
+    if (before && avg > before.ms * 0.9) {
+      // Half the pixels and no faster: the system is holding frames back, as phones do to save power.
+      this.scale = before.scale;
+      this.fixed = true;
+      return true;
+    }
     if (avg > 19.5 && this.scale > this.min) {
-      this.scale = Math.max(this.min, this.scale * (avg > 30 ? 0.72 : 0.86));
+      const from = this.scale;
+      this.scale = Math.max(this.min, from * (avg > 30 ? 0.72 : 0.86));
+      if (avg > 30 && this.scale < from * 0.8) this.before = { ms: avg, scale: from };
+      // Went up a step too far: this is as good as it gets here.
+      if (this.raised) this.ceiling = this.scale;
+      this.raised = false;
       this.calm = 0;
       return true;
     }
-    if (avg < 17.4 && this.scale < 1 && !this.raised) {
-      if (++this.calm > 10) {
-        this.raised = true;
-        this.scale = Math.min(1, this.scale * 1.12);
-        return true;
-      }
-    } else this.calm = 0;
-    return false;
+    if (avg >= 17.4 || this.scale >= this.ceiling) {
+      this.calm = 0;
+      return false;
+    }
+    if (++this.calm < 8) return false;
+    this.calm = 0;
+    this.raised = true;
+    this.scale = Math.min(this.ceiling, this.scale * 1.12);
+    return true;
   }
 
   reset(): void {
     this.sum = 0;
     this.n = 0;
+    this.before = null;
   }
 }
