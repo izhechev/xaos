@@ -53,10 +53,11 @@ void main() {
   float t = uTime;
   vec3 org = vec3(0.0, 0.0, uEye.z - 21.0);
   vec3 p = aSeed.xyz * size + vec3(t * 0.035, -t * 0.011, t * 0.05) * (0.5 + aSeed.w) + drift(aSeed.xyz, t, 0.22 * uWind);
-  /* A quarter of the motes belong to the beam and ride the air falling through the breach. */
-  if (aSeed.w > 0.72) {
+  /* Some of the motes belong to the beam and ride the air falling through the breach. */
+  bool beam = aSeed.w > 0.83;
+  if (beam) {
     vec2 c = HOLE_C + (aSeed.xz - 0.5) * HOLE_R * 2.1;
-    float y = 1.0 - fract(aSeed.y + t * (0.006 + 0.012 * fract(aSeed.w * 91.0)) + (uFall >= 0.0 ? coast(uFall, 0.5) * 0.10 : 0.0));
+    float y = 1.0 - fract(aSeed.y + t * (0.006 + 0.012 * fract(aSeed.w * 91.0)) + (uFall >= 0.0 ? coast(uFall, 0.45) * 0.24 : 0.0));
     p = vec3(c.x, y * CEIL, c.y) - vec3(HOLE_DIR.x, 0.0, HOLE_DIR.z) * (y - 1.0) * CEIL + drift(aSeed.xyz, t, 0.16);
   } else {
     p.x = mod(p.x + size.x * 0.5, size.x) - size.x * 0.5;
@@ -79,7 +80,7 @@ void main() {
   float f = projectionMatrix[1][1] * 0.5 / uPixel.y;
   float r0 = 0.0011 + 0.0026 * pow(fract(aSeed.w * 57.0), 7.0);
   float sharp = max(r0 * f / z, 0.55);
-  float coc = 0.0125 * abs(1.0 / z - 1.0 / uFocus) * f;
+  float coc = 0.017 * abs(1.0 / z - 1.0 / uFocus) * f;
   float r = sharp + coc;
   vSoft = clamp(coc / 3.0, 0.0, 1.0);
 
@@ -95,9 +96,10 @@ void main() {
   c += vec3(0.62, 0.8, 1.0) * uArc * 0.08 / (dot(a, a) + 0.05);
   float twinkle = 0.55 + 0.45 * sin(t * (0.7 + 2.0 * fract(aSeed.w * 17.0)) + aSeed.x * 60.0);
   /* In the opening a few motes near the lens are lit before anything else is. */
-  c += vec3(0.80, 0.92, 0.95) * uGlow * 2.6 * step(0.84, fract(aSeed.w * 23.0)) * twinkle * smoothstep(13.0, 1.5, z);
+  c += vec3(0.80, 0.92, 0.95) * uGlow * (2.4 + 4.0 * vSoft) * step(0.62, fract(aSeed.w * 23.0)) * twinkle * smoothstep(12.0, 1.0, z);
   /* Most motes are barely there; a few catch the light. */
-  c *= (2.2 + 15.0 * pow(fract(aSeed.w * 71.0), 5.0)) * (0.35 + 0.65 * twinkle);
+  c *= (2.2 + 13.0 * pow(fract(aSeed.w * 71.0), 6.0)) * (0.35 + 0.65 * twinkle);
+  if (beam) c *= 0.45 + (uFall >= 0.0 ? 2.2 * exp(-uFall * 0.45) : 0.0);
   /* Same light, larger disc. */
   c *= (sharp * sharp) / (r * r) * mix(1.0, 3.2, vSoft);
   c *= smoothstep(0.15, 0.6, z);

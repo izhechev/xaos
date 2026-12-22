@@ -120,7 +120,7 @@ void main() {
   vec3 V = normalize(uEye - vP);
   float nv = max(dot(Nm, V), 0.02);
   float F0 = 0.025;
-  float F = F0 + (1.0 - F0) * pow(1.0 - nv, 5.0);
+  float F = F0 + (1.0 - F0) * pow(1.0 - nv, mix(5.0, 4.0, pool));
   F *= mix(1.0, 0.55, smoothstep(0.1, 0.6, rough));
 
   /* Mirror image, displaced by the bumps and blurred by roughness and distance. */

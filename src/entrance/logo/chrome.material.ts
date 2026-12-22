@@ -43,7 +43,10 @@ void main() {
   float k = smoothstep(0.0, 0.05, abs(p.z));
   float a = textureLod(tLiquid, p.xy * 0.32 + vec2(uFlowTime * 0.013, -uFlowTime * 0.009), 1.0).r;
   float b = textureLod(tLiquid, p.yx * 0.9 - vec2(uFlowTime * 0.021, uFlowTime * 0.017), 1.0).a;
-  p.z += side * k * (a * 0.030 + b * 0.012 * (1.0 + 5.0 * uUnrest));
+  p.z += side * k * (a * 0.030 + b * 0.012 * (1.0 + 7.0 * uUnrest));
+  /* Disturbed, even the outline stops holding still. */
+  vec2 shiver = textureLod(tLiquid, p.xy * 0.55 + vec2(-uFlowTime * 0.09, uFlowTime * 0.07), 1.0).ra;
+  p.xy += shiver * vec2(0.032, 0.05) * uUnrest;
   vL = vec3(position.xy, p.z);
   vec4 w = modelMatrix * vec4(p, 1.0);
   vW = vec3(w.x, w.y * uMirrorY, w.z);
@@ -152,7 +155,7 @@ float ceilingWash(vec3 p, vec3 r, float w) {
   float e = 0.35 + t * w;
   float k = smoothstep(2.5 + e, 2.5 - e, abs(q.x)) * smoothstep(8.8 + e, 5.6 - e, abs(q.y)) * (0.8 + 0.2 * sin(q.y * 3.35));
   float f = pow(1.0 - abs(r.y), 4.0);
-  return k * (r.y > 0.0 ? 1.9 : 0.16 + 1.1 * f);
+  return k * (r.y > 0.0 ? 1.35 : 0.14 + 0.9 * f);
 }
 
 /* Radiance arriving along r. spread: half angle of the reflection cone, in radians. */
@@ -226,12 +229,12 @@ vec2 liquid(vec2 p, vec2 dir, out float film) {
   vec2 oa = hash32(vec2(floor(uFlowTime / T), 1.0)).xy, ob = hash32(vec2(floor(uFlowTime / T + 0.5), 2.0)).xy;
   vec2 pa = p - travel * (a - 0.5), pb = p - travel * (b - 0.5);
   float warp = texture(tLiquid, p * 0.7 + uFlowTime * 0.004).a * 0.10;
-  vec3 na = wave(pa + warp, 1.15, oa), nb = wave(pb + warp, 1.15, ob);
+  vec3 na = wave(pa + warp, 0.62, oa), nb = wave(pb + warp, 0.62, ob);
   vec3 n = (na * wa + nb * wb) / sqrt(wa * wa + wb * wb);
   float lo = -0.24 - 0.2 * uUnrest, hi = 0.04;
   film = smoothstep(lo, hi, n.x);
   float edge = 6.0 * film * (1.0 - film) / (hi - lo);
-  vec2 g = n.yz * (edge * 0.0125 + 0.006 * film);
+  vec2 g = n.yz * (edge * 0.019 + 0.010 * film);
   /* Ripples live only in the liquid. */
   vec3 r1 = wave(p, 3.1, vec2(uFlowTime * 0.021, -uFlowTime * 0.026));
   vec3 r2 = wave(p.yx, 6.7, vec2(-uFlowTime * 0.05, uFlowTime * 0.033)).xzy;
@@ -240,7 +243,7 @@ vec2 liquid(vec2 p, vec2 dir, out float film) {
   if (uUnrest > 0.0) {
     /* Disturbed, the whole body starts to slosh: long waves, not noise. */
     vec3 r0 = wave(p, 0.62, vec2(-uFlowTime * 0.045, uFlowTime * 0.060)), q0 = wave(p.yx, 1.05, vec2(uFlowTime * 0.071, uFlowTime * 0.052)).xzy;
-    g += (r0.yz * 0.030 + q0.yz * 0.016) * uUnrest;
+    g += (r0.yz * 0.042 + q0.yz * 0.024) * uUnrest;
   }
   return g;
 }
@@ -266,6 +269,11 @@ uniform vec4 uSculptureBox;
 uniform float uPresence;
 
 vec2 formUv(vec2 p) { return (p - uSculptureBox.xy) * uSculptureBox.zw; }
+#if SUBSAMPLES == 4
+const vec2 SUB[4] = vec2[4](vec2(-0.125, -0.375), vec2(0.375, -0.125), vec2(-0.375, 0.125), vec2(0.125, 0.375));
+#elif SUBSAMPLES == 2
+const vec2 SUB[2] = vec2[2](vec2(-0.25, -0.25), vec2(0.25, 0.25));
+#endif
 
 void main() {
 #ifdef SHARDS
@@ -297,19 +305,46 @@ void main() {
     vec2 g = f.yz + lg * mix(0.35, 1.0, smoothstep(0.0, 0.075, f.x));
     nl = normalize(vec3(-g, 1.0)) * vec3(1.0, 1.0, side);
   }
-  vec3 n = normalize(M * nl);
   vec3 v = normalize(uEye - vW);
-  float nv = dot(n, v);
-  if (nv < 0.02) { n = normalize(n + v * (0.02 - nv)); nv = 0.02; }
-
   float rough = torn > 0.5 ? 0.3 : mix(0.20, 0.035, film);
-  vec3 r = reflect(-v, n);
-  /* Curvature seen by this pixel widens the cone: this is what keeps chrome from crawling with aliasing. */
-  float turnRate = sqrt(max(f.w - dot(f.yz, f.yz), 0.0)) / (1.0 + dot(f.yz, f.yz)) * (1.0 - torn);
-  float foot = min(max(length(dFdx(r)), length(dFdy(r))), 0.5);
-  float spread = max(max(foot * 0.45, turnRate * 1.5), rough * rough * 1.2);
-  vec3 c = surroundings(vW, r, spread);
-  vec3 F = fresnel(nv, rough);
+
+  /*
+   * Mirrors alias long before anything else does: at a rim the normal swings through
+   * sixty degrees inside two pixels. So the relief is resampled inside the pixel and
+   * the reflections, not the normals, are averaged.
+   */
+  vec2 ex = dFdx(uv), ey = dFdy(uv);
+  vec2 lift = side == 0.0 ? vec2(0.0) : -nl.xy / max(abs(nl.z), 1e-3) - f.yz;
+  vec3 c = vec3(0.0), F = vec3(0.0), r = vec3(0.0), n = vec3(0.0);
+  float spread = 0.0, nv = 1.0;
+  for (int i = 0; i < SUBSAMPLES; i++) {
+    vec3 m = nl;
+    float turnRate = 0.0;
+#if SUBSAMPLES > 1
+    if (torn < 0.5) {
+      vec2 o = SUB[i];
+      vec4 q = texture(tForm, uv + ex * o.x + ey * o.y);
+      m = normalize(vec3(-(q.yz + lift), 1.0)) * vec3(1.0, 1.0, side);
+      turnRate = sqrt(max(q.w - dot(q.yz, q.yz), 0.0)) / (1.0 + dot(q.yz, q.yz));
+    }
+#else
+    turnRate = sqrt(max(f.w - dot(f.yz, f.yz), 0.0)) / (1.0 + dot(f.yz, f.yz)) * (1.0 - torn);
+#endif
+    vec3 ni = normalize(M * m);
+    float d = dot(ni, v);
+    if (d < 0.02) { ni = normalize(ni + v * (0.02 - d)); d = 0.02; }
+    vec3 ri = reflect(-v, ni);
+    if (i == 0) {
+      /* Curvature seen by this pixel widens the cone. */
+      float foot = min(max(length(dFdx(ri)), length(dFdy(ri))), 0.5);
+      spread = max(foot * 0.45 / float(SUBSAMPLES), rough * rough * 1.2);
+      r = ri; n = ni; nv = d;
+    }
+    c += surroundings(vW, ri, max(spread, turnRate * 1.5));
+    F += fresnel(d, rough);
+  }
+  c /= float(SUBSAMPLES);
+  F /= float(SUBSAMPLES);
 
 #ifndef REFLECTION
 #if SELF_STEPS > 0
@@ -356,10 +391,12 @@ export interface ChromeOptions {
   shards: boolean;
   selfSteps: number;
   haze: boolean;
+  /** 1, 2 or 4 reflections per pixel. */
+  subsamples: number;
 }
 
 export function createChromeMaterial(shared: SharedUniforms, sculpture: Uniforms, o: ChromeOptions): RawShaderMaterial {
-  const defines: Record<string, string | number> = { SELF_STEPS: o.selfSteps };
+  const defines: Record<string, string | number> = { SELF_STEPS: o.selfSteps, SUBSAMPLES: o.subsamples };
   if (o.variant === 'REFLECTION') defines['REFLECTION'] = 1;
   if (o.haze) defines['HAZE'] = 1;
   if (o.shards) defines['SHARDS'] = 1;

@@ -139,7 +139,7 @@ void main() {
   alb *= mix(1.0, 0.55, wet);
   rough = mix(rough, 0.36, wet);
 
-  vec3 col = tint * 0.30 * alb;
+  vec3 col = tint * 0.36 * alb;
 
   /* Oil paint to elbow height, the way every stairwell and basement was done. */
   if ((kind == 3.0 || kind == 2.0)) {

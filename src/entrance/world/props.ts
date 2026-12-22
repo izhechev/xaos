@@ -282,14 +282,14 @@ export function buildProps(): Props {
 
   /* ------------------------------------------------------------ the breach */
   const lip: Vector3[][] = [];
-  const NS = 96;
-  const LAYERS = 6;
+  const NS = 168;
+  const LAYERS = 9;
   for (let l = 0; l <= LAYERS; l++) {
     const row: Vector3[] = [];
     const k = l / LAYERS;
     for (let s = 0; s < NS; s++) {
       const a = (s / NS) * Math.PI * 2;
-      const r = holeRadiusAt(a) + (l === 0 ? 0 : 0.035 * k + fbm2(s * 0.31, k * 3.1 + 4, 3) * 0.10);
+      const r = holeRadiusAt(a) + (l === 0 ? 0 : 0.03 * k + fbm2(s * 0.19, k * 3.1 + 4, 3) * 0.08 + (hash2(s, l * 7) - 0.5) * 0.045);
       row.push(V(HOLE.x + Math.cos(a) * HOLE.rx * r, G.ceil + k * G.slab, HOLE.z + Math.sin(a) * HOLE.rz * r));
     }
     lip.push(row);
@@ -305,7 +305,7 @@ export function buildProps(): Props {
         const n = new Vector3().subVectors(q, p).cross(new Vector3().subVectors(r, p)).normalize();
         const inward = V(HOLE.x - p.x, 0, HOLE.z - p.z);
         if (n.dot(inward) < 0) n.negate();
-        const sh = 0.8 + 0.4 * hash2(s, l);
+        const sh = 0.55 + 0.7 * hash2(s, l) * (0.6 + 0.4 * hash2(l, 3));
         b.tri(b.v(p, n, RUBBLE, 0, 0, sh), b.v(q, n, RUBBLE, 0, 0, sh), b.v(r, n, RUBBLE, 0, 0, sh));
       }
     }
@@ -349,10 +349,6 @@ export function buildProps(): Props {
           pts.push(p.clone());
         }
         b.tube(pts, 0.0085, MAT.rust, 5);
-        if (roll < 0.4 && len > 0.5 && rnd() < 0.18) {
-          const at = pts[pts.length - 2]!;
-          b.rock(at.clone(), range(rnd, 0.03, 0.065), Math.floor(rnd() * 1e6), 0.8);
-        }
       }
     }
   };

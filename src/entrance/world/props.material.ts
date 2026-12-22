@@ -124,7 +124,7 @@ void main() {
     body *= mix(1.0, smoothstep(0.35, 0.7, n) * (0.35 + 0.65 * band), struggle);
     /* The second lamp in the broken fitting died years ago. */
     float dead = (g == 0 && fract(vEmit.w) > 0.4 && vEmit.w < 1.0) ? 0.05 : 1.0;
-    c = uGroup[g] * 34.0 * body * dead * (0.7 + 0.3 * nv) + vec3(0.02);
+    c = uGroup[g] * 34.0 * body * dead * (0.7 + 0.3 * nv) + vec3(0.004);
     if (g == 0) c += vec3(1.0, 0.36, 0.10) * uCathode * 9.0 * exp(-sq((e - 0.03) / 0.022));
   } else {
     float hot = pow(nv, 3.0);

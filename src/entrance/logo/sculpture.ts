@@ -150,6 +150,7 @@ export interface SculptureOptions {
   probeSize: number;
   selfSteps: number;
   haze: boolean;
+  subsamples: number;
 }
 
 export class Sculpture {
@@ -222,7 +223,7 @@ export class Sculpture {
     g.setAttribute('position', new BufferAttribute(data.solidPosition, 4));
     g.setIndex(new BufferAttribute(data.solidIndex, 1));
     const make = (variant: 'BEAUTY' | 'REFLECTION', shards: boolean): RawShaderMaterial =>
-      createChromeMaterial(shared, this.uniforms, { variant, shards, selfSteps: variant === 'BEAUTY' && !shards ? o.selfSteps : 0, haze: o.haze && variant === 'BEAUTY' });
+      createChromeMaterial(shared, this.uniforms, { variant, shards, selfSteps: variant === 'BEAUTY' && !shards ? o.selfSteps : 0, haze: o.haze && variant === 'BEAUTY', subsamples: variant === 'BEAUTY' ? (shards ? Math.min(2, o.subsamples) : o.subsamples) : 1 });
     this.materials = { solid: { BEAUTY: make('BEAUTY', false), REFLECTION: make('REFLECTION', false) }, shards: { BEAUTY: make('BEAUTY', true), REFLECTION: make('REFLECTION', true) } };
     this.mesh = new Mesh(g, this.materials.solid.BEAUTY);
     const sg = new BufferGeometry();

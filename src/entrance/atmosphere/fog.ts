@@ -101,6 +101,7 @@ uniform vec3 uGroup[4];
 uniform float uFog;
 uniform float uTime;
 uniform float uFrame;
+uniform float uFall;
 
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5); }
 
@@ -125,10 +126,17 @@ void main() {
     float n = texture(tFogNoise, q).r;
     float n2 = texture(tFogNoise, q * 2.7 + 0.37).r;
     float dens = uFog * (0.35 + 1.0 * n * (0.55 + 0.9 * n2)) * (1.0 + 1.3 * exp(-p.y * 1.5));
+    if (uFall >= 0.0) {
+      /* A curtain of grit coming down through the breach, tearing as it falls. */
+      float front = CEIL + 0.4 - 1.5 * uFall - 0.22 * uFall * uFall;
+      float body = breachBeam(p) * smoothstep(front - 0.5, front + 0.9, p.y + (n2 - 0.5) * 2.2);
+      dens += uFog * 7.0 * body * smoothstep(0.35, 0.75, texture(tFogNoise, vec3(q.x * 4.0, q.y * 1.4 + uFall * 0.35, q.z * 4.0)).r) * exp(-uFall * 0.5);
+    }
     vec4 v = volumeAt(p);
     v.x *= mix(1.0, shadowFrom(p, STRUGGLE_POS, 0.10), 0.85) * mix(1.0, hg(dot(d, normalize(STRUGGLE_POS - p)), 0.5), 0.55);
     v.y *= mix(1.0, shadowBeam(p), 0.9) * phase1;
-    v.w *= mix(1.0, shadowFrom(p, KEY_POS, 0.10), 0.85);
+    /* The key hangs behind the camera, and fog scatters very little back the way light came. */
+    v.w *= mix(1.0, shadowFrom(p, KEY_POS, 0.10), 0.85) * mix(1.0, min(hg(dot(d, normalize(vec3(0.0, 3.6, max(p.z + 4.0, 9.0)) - p)), 0.55), 1.6), 0.85);
     vec3 s = v.x * uGroup[0] + v.y * uGroup[1] + v.z * uGroup[2] + v.w * uGroup[3];
     float sw = sweepAt(p);
     if (sw > 0.0) s += vec3(0.92, 0.97, 1.0) * sw / (4.0 * PI) * mix(1.0, shadowFrom(p, uSweepPos, 0.06), 0.9);
@@ -169,6 +177,8 @@ export class FogPass {
   private readonly march: FullscreenPass;
   private readonly blur: FullscreenPass;
   readonly noise = makeFogNoise();
+  /** Seconds since dust was shaken loose, < 0 for none. */
+  readonly fall = { value: -1 };
   readonly invViewProj = new Matrix4();
 
   constructor(shared: SharedUniforms, sculpture: Record<string, { value: unknown }>, steps: number, private scale: number) {
@@ -183,6 +193,7 @@ export class FogPass {
         tFogNoise: { value: this.noise },
         uInvViewProj: { value: this.invViewProj },
         uFrame: { value: 0 },
+        uFall: this.fall,
       },
       { defines: { STEPS: steps } },
     );

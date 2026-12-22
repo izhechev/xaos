@@ -52,7 +52,7 @@ console.log('triangles', garage.triangles);
 const scene = new Scene();
 scene.add(garage.root);
 const metal = createSculptureUniforms();
-const sculpture = new Sculpture(renderer, shared, metal, data, { probeSize: Number(q.get('probe') ?? 512), selfSteps: 6, haze: true });
+const sculpture = new Sculpture(renderer, shared, metal, data, { probeSize: Number(q.get('probe') ?? 512), selfSteps: 6, haze: true, subsamples: 4 });
 time('probe', () => {
   garage.setPass('PROBE');
   garage.root.updateMatrixWorld(true);

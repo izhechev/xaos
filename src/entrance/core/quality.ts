@@ -26,6 +26,7 @@ export interface Quality {
   rushTaps: number;
   selfSteps: number;
   haze: boolean;
+  subsamples: number;
   dust: number;
   debris: number;
 }
@@ -53,6 +54,7 @@ const TIERS: Record<Tier, Quality> = {
     rushTaps: 12,
     selfSteps: 6,
     haze: true,
+    subsamples: 4,
     dust: 1500,
     debris: 150,
   },
@@ -78,6 +80,7 @@ const TIERS: Record<Tier, Quality> = {
     rushTaps: 8,
     selfSteps: 4,
     haze: true,
+    subsamples: 2,
     dust: 900,
     debris: 100,
   },
@@ -103,6 +106,7 @@ const TIERS: Record<Tier, Quality> = {
     rushTaps: 6,
     selfSteps: 0,
     haze: false,
+    subsamples: 1,
     dust: 520,
     debris: 64,
   },

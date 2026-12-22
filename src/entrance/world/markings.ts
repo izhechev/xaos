@@ -353,8 +353,9 @@ export function buildMarkings(charts: Chart[], footprints: Footprint[], lm: numb
         const yy = y + (e - 0.5) * h;
         p.copy(chart.origin).addScaledVector(t, du).addScaledVector(chart.n, 0.004);
         p.y = yy;
+        const tv = (yy - chart.origin.y) / chart.v.length();
         // aInfo carries atlas uv, colour index and opacity for decals.
-        b.vertex(p, chart.n, t, chartUv(chart, du / lu, yy / G.ceil, lm), [(s.x + a * s.w) / c.width, (s.y + (1 - e) * s.h) / c.height, colour, opacity]);
+        b.vertex(p, chart.n, t, chartUv(chart, du / lu, tv, lm), [(s.x + a * s.w) / c.width, (s.y + (1 - e) * s.h) / c.height, colour, opacity]);
       }
     }
     for (let j = 0; j < nv; j++) {
@@ -369,17 +370,23 @@ export function buildMarkings(charts: Chart[], footprints: Footprint[], lm: numb
   const RED = 2;
   const P = G.pillar;
   // Row 6 stands just behind the sculpture; 5, 4 and 3 recede.
-  place(face(1, 6, 2), 'pillarA', P.x, 3.55, 0.62, WHITE, 0.62);
-  place(face(2, 6, 2), 'pillarB', P.x, 3.55, 0.62, WHITE, 0.62);
-  place(face(1, 5, 2), 'pillarC', P.x, 3.55, 0.62, WHITE, 0.6);
-  place(face(2, 5, 2), 'pillarD', P.x, 3.55, 0.62, WHITE, 0.6);
-  place(face(2, 6, 2), 'level', P.x, 2.3, 0.7, BLACK, 0.55);
-  place(face(1, 6, 0), 'tag', P.z, 1.9, 0.85, BLACK, 0.6);
-  place(face(0, 6, 2), 'shelter', P.x, 2.7, 1.02, WHITE, 0.55);
-  place(face(3, 6, 2), 'exit', P.x, 2.7, 1.0, RED, 0.6);
-  place(face(1, 5, 0), 'chaos', P.z, 2.2, 1.15, RED, 0.75);
-  place(face(2, 5, 1), 'tag', P.z, 2.1, 0.9, WHITE, 0.4);
-  place(face(1, 7, 2), 'tag', P.x, 2.0, 0.9, BLACK, 0.5);
+  place(face(1, 6, 2), 'pillarA', P.x, 3.35, 0.72, WHITE, 0.8);
+  place(face(2, 6, 2), 'pillarB', P.x, 3.35, 0.72, WHITE, 0.8);
+  place(face(1, 5, 2), 'pillarC', P.x, 3.3, 0.72, WHITE, 0.75);
+  place(face(2, 5, 2), 'pillarD', P.x, 3.3, 0.72, WHITE, 0.75);
+  place(face(2, 6, 2), 'level', P.x, 2.25, 0.86, BLACK, 0.75);
+  place(face(1, 6, 0), 'tag', P.z, 1.9, 0.95, BLACK, 0.75);
+  place(face(0, 6, 2), 'shelter', P.x, 2.7, 1.02, WHITE, 0.7);
+  place(face(3, 6, 2), 'exit', P.x, 2.7, 1.0, RED, 0.8);
+  place(face(1, 5, 0), 'chaos', P.z, 2.35, 1.2, RED, 0.9);
+  place(face(2, 5, 1), 'tag', P.z, 2.1, 1.0, WHITE, 0.6);
+  place(face(1, 7, 2), 'tag', P.x, 2.0, 0.9, BLACK, 0.6);
+  // Stencils along the beam over the sculpture, half washed off by the leak.
+  const beam = (row: number): Chart => charts.find((q) => q.kind === KIND.BEAM && q.row === row && q.face === 1)!;
+  const bx = (x: number): number => x + G.halfW;
+  place(beam(6), 'shelter', bx(-3.05), 4.7, 2.15, WHITE, 0.62);
+  place(beam(6), 'exit', bx(3.35), 4.7, 1.75, RED, 0.7);
+  place(beam(5), 'nopark', bx(1.6), 4.7, 2.5, WHITE, 0.55);
   // Side walls, only half visible through the fog.
   const z = (w: number): number => w - G.zMin;
   place(wall(0), 'chaos', z(-6.2), 2.1, 4.6, RED, 0.5);
@@ -409,10 +416,10 @@ void main() {
   vec4 con = texture(tConcrete, m / 2.4);
   float n = texture(tNoise, m * 0.55).x, n2 = texture(tNoise, m * 2.6 + 0.3).y;
   /* Paint survives in the smooth skin and is gone from the pits and runs. */
-  float wear = smoothstep(0.34, 0.62, n * 0.7 + (con.z - 0.32) * 0.75 + (n2 - 0.5) * 0.55 + 0.1);
+  float wear = smoothstep(0.36, 0.60, n * 0.75 + (con.z - 0.32) * 0.7 + (n2 - 0.5) * 0.6 + 0.12);
   a *= wear * vDecal.w;
   if (a < 0.004) discard;
-  vec3 c = vDecal.z < 0.5 ? vec3(0.40, 0.39, 0.35) : vDecal.z < 1.5 ? vec3(0.018, 0.018, 0.02) : vec3(0.20, 0.022, 0.016);
+  vec3 c = vDecal.z < 0.5 ? vec3(0.78, 0.76, 0.68) : vDecal.z < 1.5 ? vec3(0.014, 0.014, 0.016) : vec3(0.26, 0.016, 0.012);
   c *= con.z * 2.0;
   vec4 e = texture(tLightmap, vLm);
   emit(vP, c, e, loose(vP, N) * c / PI, vec4(0.0));

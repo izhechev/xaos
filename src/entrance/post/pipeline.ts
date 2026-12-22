@@ -172,7 +172,7 @@ vec3 aces(vec3 c) {
 }
 
 void main() {
-  float ca = 0.0032 + uWarp * 0.012;
+  float ca = 0.0023 + uWarp * 0.012;
   vec3 c;
   if (uRush > 0.002) {
     vec2 d = (vUv - uCentre) * uRush;

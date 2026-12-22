@@ -18,7 +18,7 @@ export const isPortrait = (aspect: number): boolean => aspect < 0.82;
 export function frameFor(aspect: number): Framing {
   if (isPortrait(aspect)) {
     // The crest nearly fills the width; the height goes to the breach above and the water below.
-    const halfW = 1.86;
+    const halfW = 2.02;
     const z = 9.6;
     const fov = clamp((2 * Math.atan(halfW / (z * aspect)) * 180) / Math.PI, 34, 62);
     return {
@@ -30,7 +30,7 @@ export function frameFor(aspect: number): Framing {
       startLook: new Vector3(-0.3, 1.9, 0),
     };
   }
-  const halfW = 6.35;
+  const halfW = 6.05;
   const z = 11;
   const fov = clamp((2 * Math.atan(halfW / (z * aspect)) * 180) / Math.PI, 36.5, 58);
   return {

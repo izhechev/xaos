@@ -105,10 +105,10 @@ function row(group: number, x: number, y: number, z0: number, z1: number, n: num
 export const TUBES: readonly Tube[] = [
   // The one that will not start: behind the sculpture to the left, one chain gone.
   tube(CIRCUIT.STRUGGLE, [-3.35, 3.78, -7.4], [0.93, -0.27, 0.24], 0.25, 13),
-  tube(CIRCUIT.STRUGGLE, [-9.3, 4.05, -1.4], [0.06, 0.0, 1], 0.0, 7),
+  tube(CIRCUIT.STRUGGLE, [-9.3, 4.05, -1.4], [0.06, 0.0, 1], 0.0, 12),
   // Key circuit: two runs over the aisle behind the camera. The chrome sees them, the visitor does not.
-  row(CIRCUIT.KEY, -2.55, 4.0, 4.6, 19.6, 8, 20),
-  row(CIRCUIT.KEY, 2.75, 4.0, 4.6, 19.6, 8, 20),
+  row(CIRCUIT.KEY, -2.55, 4.0, 4.6, 19.6, 8, 40),
+  row(CIRCUIT.KEY, 2.75, 4.0, 4.6, 19.6, 8, 40),
   // Behind the S, so the end of the word has something to stand against.
   tube(CIRCUIT.KEY, [7.9, 3.95, -12.6], [1, 0.05, -0.35], 0.1, 17),
   tube(CIRCUIT.KEY, [0.4, 3.95, -28.4], [1, 0.03, 0.05], 0.0, 30),

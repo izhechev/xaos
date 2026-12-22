@@ -208,7 +208,7 @@ export class Entrance {
     await nextFrame();
     const garage = new Garage(shared, this.textures, charts, { lightmapScale: q.lightmapScale, floorMap: q.floorMap, anisotropy: q.anisotropy });
     await nextFrame();
-    const sculpture = new Sculpture(r, shared, this.metal, data, { probeSize: q.probe, selfSteps: q.selfSteps, haze: q.haze });
+    const sculpture = new Sculpture(r, shared, this.metal, data, { probeSize: q.probe, selfSteps: q.selfSteps, haze: q.haze, subsamples: q.subsamples });
     const debris = new Debris(shared, this.metal, data, q.debris);
     (this.metal['uBlast']!.value as Vector3).set(0.15, centre[1] - 0.1, -0.75);
     await nextFrame();
@@ -342,16 +342,18 @@ export class Entrance {
     shared.uSweepDir.value.set(sx * 0.012, 0, -1).normalize();
 
     const arc = this.idle - this.arcAt;
-    shared.uArc.value = this.phase === 'idle' && arc < 0.42 ? 3.2 * Math.exp(-arc / 0.09) * (0.6 + 0.4 * noise1(this.clock * 50, 3)) + (arc > 0.17 && arc < 0.23 ? 2 : 0) : 0;
+    shared.uArc.value = this.phase === 'idle' && arc < 0.42 ? 9 * Math.exp(-arc / 0.09) * (0.6 + 0.4 * noise1(this.clock * 50, 3)) + (arc > 0.17 && arc < 0.23 ? 5 : 0) : 0;
     this.sparks.update(step);
 
     /* Air. */
     const gust = this.idle - this.gust;
     propUniforms.uWind.value = 0.8 + 0.5 * noise1(t * 0.05, 14) + 2.2 * (gust < 9 ? Math.exp(-(((gust - 2.5) / 2) ** 2)) : 0);
-    shared.uFog.value = 0.034 * (1 + 0.16 * noise1(t * 0.031, 15)) * lerp(1.25, 1, smoothstep(0, 6, t));
+    shared.uFog.value = 0.0235 * (1 + 0.16 * noise1(t * 0.031, 15)) * lerp(1.25, 1, smoothstep(0, 6, t));
     shared.uTime.value = t + 40;
     const fall = this.dust.uniforms['uFall']!;
     if ((fall.value as number) >= 0) fall.value = (fall.value as number) + step;
+    if ((fall.value as number) > 12) fall.value = -1;
+    this.pipeline.fog.fall.value = fall.value as number;
     this.dust.uniforms['uGlow']!.value = this.phase === 'forging' ? smoothstep(0.1, 1.4, this.clock) : openingDust(t) * (x ? x.light : 1);
 
     this.dripping(step);
@@ -395,11 +397,11 @@ export class Entrance {
     this.dust.uniforms['uFocus']!.value = Math.max(2, this.camera.position.z);
 
     /* Print. */
-    grade.exposure = 2.35 * lerp(1.12, 1, smoothstep(2, 6, t));
+    grade.exposure = 3.3 * lerp(1.1, 1, smoothstep(2, 6, t));
     grade.fade = x?.fade ?? 1;
     grade.rush = x?.rush ?? 0;
     grade.warp = (x?.warp ?? 0) + 0.012 * h * (1 + noise1(this.clock * 3, 22));
-    grade.gravity = (x ? x.gravity : 1) * (1 + 0.8 * h) * smoothstep(1, 4, t);
+    grade.gravity = (x ? x.gravity : 1) * (1 + 1.6 * h) * smoothstep(1, 4, t);
     grade.shock = x && x.shock >= 0 ? x.shock : -1;
     grade.bloom = 1 + (x ? x.flash : 0);
 

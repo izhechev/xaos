@@ -18,6 +18,7 @@ uniform vec3 uArcPos;
 uniform float uSparkTime;
 uniform vec2 uPixel;
 uniform float uMirrorY;
+uniform float uArc;
 out vec2 vQ;
 out vec3 vC;
 vec3 at(float t) {
@@ -46,8 +47,16 @@ void main() {
   vec2 q = position.xy;
   vQ = q;
   float w = max(0.0035 * projectionMatrix[1][1] * 0.5 / uPixel.y / ca.w, 0.7);
-  vec2 off = (d * (q.x * (w + l * 0.25)) + vec2(-d.y, d.x) * q.y * w) * uPixel * 2.0;
+  vec2 off = (d * (q.x * (w + l * 0.62)) + vec2(-d.y, d.x) * q.y * w) * uPixel * 2.0;
   /* White hot, then orange, then gone. */
+  if (gl_InstanceID == 0) {
+    /* The arc itself: a point too bright to look at, gone in a tenth of a second. */
+    vec4 c = projectionMatrix * (viewMatrix * vec4(uArcPos * vec3(1.0, uMirrorY, 1.0), 1.0));
+    float r = 0.10 * projectionMatrix[1][1] * 0.5 / uPixel.y / c.w;
+    vC = vec3(0.62, 0.80, 1.0) * 60.0 * uArc;
+    gl_Position = uArc > 0.02 ? vec4(c.xy + position.xy * r * 2.0 * uPixel * c.w, c.z - 0.02, c.w) : vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
   vC = mix(vec3(9.0, 7.5, 6.0), vec3(4.5, 1.1, 0.16), smoothstep(0.0, 0.5, k)) * smoothstep(1.0, 0.55, k) * step(0.0, t) * (0.4 + 0.6 * aSeed.w) * 2.2;
   gl_Position = (k < 1.0 && t >= 0.0) ? vec4((mix(nb, na, 0.5) + off) * ca.w, ca.z, ca.w) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -57,7 +66,7 @@ ${PRECISION}
 in vec2 vQ;
 in vec3 vC;
 layout(location = 0) out vec4 o;
-void main() { o = vec4(vC * exp(-dot(vQ, vQ) * 2.5), 0.0); }`;
+void main() { o = vec4(vC * max(exp(-dot(vQ, vQ) * 3.6) - 0.027, 0.0), 0.0); }`;
 
 export class Sparks {
   readonly mesh: Mesh;
