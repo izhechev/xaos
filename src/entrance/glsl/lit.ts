@@ -82,7 +82,7 @@ float breachBeam(vec3 p) {
   return smoothstep(soft, -soft, holeSd(c));
 }
 vec4 volumeAt(vec3 p) {
-  vec4 v = texture(tVolume, (p - VOL_MIN) / VOL_SIZE);
+  vec4 v = textureLod(tVolume, (p - VOL_MIN) / VOL_SIZE, 0.0);
   v.y += breachBeam(p) * BEAM_POWER / (4.0 * PI);
   return v;
 }

@@ -33,62 +33,69 @@ export const BEAM_POWER = 9;
 
 const DIRECT = /* glsl */ `
 #define BEAM_POWER ${BEAM_POWER.toFixed(1)}
-/* Light reaching p from every circuit. n = vec3(0) returns fluence instead of irradiance. */
+/*
+ * Loop bounds come from uniforms on purpose. With constants, Direct3D's compiler
+ * unrolls every traversal into every light and takes seconds over it.
+ */
+uniform int uRays;
+uniform int uSamples;
+
+/* n = vec3(0) asks for fluence instead of irradiance. */
 float facing(vec3 n, vec3 l) { return dot(n, n) < 0.5 ? 1.0 : max(dot(n, l), 0.0); }
 
-float tubeLight(int i, vec3 p, vec3 n, float xi) {
-  vec3 q = mix(uTubeA[i].xyz, uTubeB[i].xyz, xi);
-  vec3 l = q - p;
-  float d2 = dot(l, l), d = sqrt(d2);
-  l /= d;
-  float c = facing(n, l);
-  if (c <= 0.0) return 0.0;
-  vec3 ax = normalize(uTubeB[i].xyz - uTubeA[i].xyz);
-  float broadside = sqrt(max(0.0, 1.0 - sq(dot(ax, l))));
-  float housing = mix(0.05, 1.0, smoothstep(-0.12, 0.3, -dot(l, uTubeN[i].xyz)));
-  float e = uTubeB[i].w * c * broadside * housing / (d2 + 0.03);
-  if (e < 1e-4 || blocked(p, l, d)) return 0.0;
-  return e;
-}
-
-float bulbLight(int i, vec3 p, vec3 n, vec3 xi) {
-  vec3 l = uBulbP[i].xyz + (xi - 0.5) * 0.16 - p;
-  float d2 = dot(l, l), d = sqrt(d2);
-  l /= d;
-  float c = facing(n, l) * smoothstep(-0.05, 0.35, -dot(l, uBulbN[i].xyz));
-  float e = uBulbN[i].w * c / (d2 + 0.03);
-  if (e < 1e-4 || blocked(p, l, d)) return 0.0;
-  return e;
-}
-
-float breachLight(vec3 p, vec3 n, vec3 xi) {
-  float e = 0.0;
-#ifndef VOLUME
-  /* The beam itself: nearly parallel, a few degrees of softness. */
-  float a = xi.x * TAU, r = sqrt(xi.y) * 0.05;
-  vec3 l = normalize(-HOLE_DIR + vec3(cos(a) * r, 0.0, sin(a) * r));
-  float c = facing(n, l), t = (CEIL - p.y) / l.y;
-  if (c > 0.0 && holeSd((p + l * t).xz) < 0.0 && !blocked(p, l, t)) e += BEAM_POWER * c;
-#endif
-  /* Skylight: the opening as an area source. */
-  vec2 h = HOLE_C + (xi.yz * 2.0 - 1.0) * HOLE_R * 1.12;
-  if (holeSd(h) < 0.0) {
-    vec3 v = vec3(h.x, CEIL, h.y) - p;
-    float d2 = dot(v, v), d = sqrt(d2);
-    v /= d;
-    float k = facing(n, v) * max(v.y, 0.0) * 4.0 * HOLE_R.x * HOLE_R.y * 1.25 / (d2 + 0.2);
-    if (k > 1e-4 && !blocked(p, v, d)) e += 0.55 * k;
+/*
+ * The k-th thing that could light p: direction, distance, contribution if nothing
+ * is in the way, and the circuit it belongs to.
+ */
+void lightRay(int k, vec3 p, vec3 n, vec3 xi, int m, out vec3 l, out float d, out float e, out ivec4 circuit) {
+  if (k < 2) {
+    /* A point on a tube. */
+    int i = k == 0 ? m % N_STRUGGLE : N_STRUGGLE + m % N_KEY;
+    l = mix(uTubeA[i].xyz, uTubeB[i].xyz, xi.x) - p;
+    float d2 = dot(l, l);
+    d = sqrt(d2);
+    l /= d;
+    vec3 ax = normalize(uTubeB[i].xyz - uTubeA[i].xyz);
+    float broadside = sqrt(max(0.0, 1.0 - sq(dot(ax, l))));
+    float housing = mix(0.05, 1.0, smoothstep(-0.12, 0.3, -dot(l, uTubeN[i].xyz)));
+    e = uTubeB[i].w * facing(n, l) * broadside * housing / (d2 + 0.03) * float(k == 0 ? N_STRUGGLE : N_KEY);
+    circuit = k == 0 ? ivec4(1, 0, 0, 0) : ivec4(0, 0, 0, 1);
+  } else if (k == 2) {
+    /* An emergency lamp. */
+    int i = m % NB;
+    l = uBulbP[i].xyz + (xi - 0.5) * 0.16 - p;
+    float d2 = dot(l, l);
+    d = sqrt(d2);
+    l /= d;
+    e = uBulbN[i].w * facing(n, l) * smoothstep(-0.05, 0.35, -dot(l, uBulbN[i].xyz)) / (d2 + 0.03) * float(NB);
+    circuit = ivec4(0, 0, 1, 0);
+  } else if (k == 3) {
+    /* Skylight: the breach as an area source. */
+    vec2 h = HOLE_C + (xi.yz * 2.0 - 1.0) * HOLE_R * 1.12;
+    l = vec3(h.x, CEIL, h.y) - p;
+    float d2 = dot(l, l);
+    d = sqrt(d2);
+    l /= d;
+    e = holeSd(h) < 0.0 ? 0.55 * facing(n, l) * max(l.y, 0.0) * 4.0 * HOLE_R.x * HOLE_R.y * 1.25 / (d2 + 0.2) : 0.0;
+    circuit = ivec4(0, 1, 0, 0);
+  } else {
+    /* The beam through it: nearly parallel, a few degrees of softness. */
+    float a = xi.x * TAU, r = sqrt(xi.y) * 0.05;
+    l = normalize(-HOLE_DIR + vec3(cos(a) * r, 0.0, sin(a) * r));
+    d = (CEIL - p.y) / l.y;
+    e = holeSd((p + l * d).xz) < 0.0 ? BEAM_POWER * facing(n, l) : 0.0;
+    circuit = ivec4(0, 1, 0, 0);
   }
-  return e;
 }
 
 vec4 directLight(vec3 p, vec3 n, vec3 xi, int m) {
-  return vec4(
-    tubeLight(m % N_STRUGGLE, p, n, xi.x) * float(N_STRUGGLE),
-    breachLight(p, n, xi),
-    bulbLight(m % NB, p, n, xi) * float(NB),
-    tubeLight(N_STRUGGLE + m % N_KEY, p, n, xi.x) * float(N_KEY)
-  );
+  vec4 s = vec4(0.0);
+  for (int k = 0; k < uRays; k++) {
+    vec3 l; float d, e; ivec4 c;
+    lightRay(k, p, n, xi, m, l, d, e, c);
+    if (e > 1e-4 && !blocked(p, l, d)) s += e * vec4(c);
+  }
+  return s;
 }
 const vec3 R3 = vec3(0.8191725134, 0.6710436067, 0.5497004779);
 `;
@@ -116,15 +123,14 @@ out vec4 o;
 uniform sampler2D tPrev;
 uniform int uPass;
 uniform float uBlend;
-const int SPP = 2;
 void main() {
   vec3 p = clamp(vP, vec3(-HALF_W + 0.02, 0.0, Z_MIN + 0.02), vec3(HALF_W - 0.02, CEIL, Z_MAX - 0.02)) + vN * 0.012;
   vec3 r0 = hash33(vec3(gl_FragCoord.xy, 1.0)), r1 = hash33(vec3(gl_FragCoord.xy, 2.0));
   vec3 T = normalize(abs(vN.y) > 0.5 ? cross(vN, vec3(0, 0, 1)) : cross(vN, vec3(0, 1, 0)));
   vec3 B = cross(vN, T);
   vec4 s = vec4(0.0);
-  for (int j = 0; j < SPP; j++) {
-    int m = uPass * SPP + j;
+  for (int j = 0; j < uSamples; j++) {
+    int m = uPass * uSamples + j;
     vec3 xi = fract(r0 + float(m + 1) * R3), xj = fract(r1 + float(m + 1) * R3.yzx);
     s += directLight(p, vN, xi, m);
     float a = xj.x * TAU, r = sqrt(xj.y);
@@ -133,7 +139,7 @@ void main() {
     traceSurface(p, d, uv, alb);
     if (alb > 0.0) s += alb * textureLod(tPrev, uv, 0.0);
   }
-  o = mix(texelFetch(tPrev, ivec2(gl_FragCoord.xy), 0), s / float(SPP), uBlend);
+  o = mix(texelFetch(tPrev, ivec2(gl_FragCoord.xy), 0), s / float(uSamples), uBlend);
 }`;
 
 /** Edge-aware clean-up that also grows light into texels hidden inside other solids. */
@@ -166,7 +172,6 @@ void main() {
 }`;
 
 const VOLUME_FRAG = /* glsl */ `
-#define VOLUME
 ${PRECISION}
 ${COMMON}
 ${SCENE_GLSL}
@@ -177,14 +182,13 @@ out vec4 o;
 uniform sampler2D tPrev;
 uniform float uSlice;
 uniform vec3 uCell;
-const int SPP = 24;
 void main() {
   vec3 c = vec3(vUv, uSlice);
   vec3 lo = vec3(-HALF_W, 0.0, Z_MIN), size = vec3(2.0 * HALF_W, CEIL, Z_LEN);
   vec3 r0 = hash33(vec3(gl_FragCoord.xy, uSlice * 997.0)), r1 = hash33(vec3(gl_FragCoord.xy, uSlice * 997.0 + 400.0));
   vec4 s = vec4(0.0);
   float n = 0.0;
-  for (int m = 0; m < SPP; m++) {
+  for (int m = 0; m < uSamples; m++) {
     vec3 xi = fract(r0 + float(m + 1) * R3), xj = fract(r1 + float(m + 1) * R3.yzx);
     vec3 p = lo + clamp(c + (xj.zxy - 0.5) * uCell * 0.9, vec3(0.004), vec3(0.996)) * size;
     if (buried(p)) continue;
@@ -272,11 +276,12 @@ export class LightBaker {
       uSculptureBox: { value: mask?.box ?? new Vector4() },
       uHasSculpture: { value: mask ? 1 : 0 },
       uInset: { value: 0.5 / o.scale },
+      uRowsN: { value: G.rows },
     };
     this.gather = rawMaterial({
       vertexShader: LIGHTMAP_VERT,
       fragmentShader: LIGHTMAP_FRAG,
-      uniforms: { ...scene, tPrev: { value: null }, uPass: { value: 0 }, uBlend: { value: 1 } },
+      uniforms: { ...scene, tPrev: { value: null }, uPass: { value: 0 }, uBlend: { value: 1 }, uRays: { value: 5 }, uSamples: { value: 2 } },
       depthTest: false,
       depthWrite: false,
       side: DoubleSide,
@@ -305,6 +310,8 @@ export class LightBaker {
     this.slice = new FullscreenPass(VOLUME_FRAG, {
       ...scene,
       uHasSculpture: { value: 0 },
+      uRays: { value: 4 },
+      uSamples: { value: 24 },
       tPrev: { value: null },
       uSlice: { value: 0 },
       uCell: { value: new Vector3(1 / vx, 1 / vy, 1 / vz) },
@@ -323,6 +330,15 @@ export class LightBaker {
   get progress(): number {
     const slices = this.o.volume[2];
     return (this.pass + this.denoised + (this.z / slices) * 8) / (this.o.passes + 2 + 8);
+  }
+
+  /** Compiles the solver without blocking the page. */
+  async prepare(): Promise<void> {
+    for (const m of [this.gather, this.denoise]) {
+      this.mesh.material = m;
+      await this.renderer.compileAsync(this.mesh, this.camera);
+    }
+    await this.slice.compile(this.renderer);
   }
 
   /** Runs one small slice of work. Returns true when everything is solved. */

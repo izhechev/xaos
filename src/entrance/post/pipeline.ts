@@ -148,6 +148,7 @@ uniform float uGrain;
 uniform float uRush;
 uniform float uWarp;
 uniform float uBloom;
+uniform int uTaps;
 
 /* Barrel distortion of an old cinema prime; scaled so the corners stay covered. */
 vec2 lens(vec2 uv, float k) {
@@ -179,8 +180,8 @@ void main() {
     float j = hash32(gl_FragCoord.xy + floor(uTime * 60.0) * 17.0).x;
     c = vec3(0.0);
     float w = 0.0;
-    for (int i = 0; i < RUSH_TAPS; i++) {
-      float x = (float(i) + j) / float(RUSH_TAPS);
+    for (int i = 0; i < uTaps; i++) {
+      float x = (float(i) + j) / float(uTaps);
       float k = 1.0 - 0.6 * x;
       c += grab(vUv - d * x, ca) * k;
       w += k;
@@ -294,8 +295,8 @@ export class Pipeline {
         uRush: { value: 0 },
         uWarp: { value: 0 },
         uBloom: { value: 1 },
+        uTaps: { value: o.rushTaps },
       },
-      { defines: { RUSH_TAPS: o.rushTaps } },
     );
   }
 

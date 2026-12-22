@@ -20,7 +20,8 @@ export function frameFor(aspect: number): Framing {
     // The crest nearly fills the width; the height goes to the breach above and the water below.
     const halfW = 2.02;
     const z = 9.6;
-    const fov = clamp((2 * Math.atan(halfW / (z * aspect)) * 180) / Math.PI, 34, 62);
+    // Tablets are wider than the crest needs; there the height decides.
+    const fov = clamp((2 * Math.atan(halfW / (z * aspect)) * 180) / Math.PI, 44, 62);
     return {
       portrait: true,
       fov,

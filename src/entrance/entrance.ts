@@ -193,6 +193,8 @@ export class Entrance {
     const charts = buildCharts();
     const mask = Sculpture.mask(data);
     const baker = new LightBaker(r, charts, { scale: q.lightmapScale, passes: q.bakePasses, volume: q.volume }, mask);
+    if (this.o.autoplay !== false) await baker.prepare();
+    if (this.disposed) return;
     for (;;) {
       const t = performance.now();
       let done = false;

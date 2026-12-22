@@ -9,6 +9,7 @@ ${LAYOUT_GLSL}
 uniform sampler2D tSculpture;   /* r: 1 inside the lettering */
 uniform vec4 uSculptureBox;     /* xy: min corner, zw: 1 / size */
 uniform float uHasSculpture;
+uniform int uRowsN;             /* = ROWS, but the compiler must not know */
 
 /* uInset: half a texel of the possibly down-scaled atlas, in full-size texels. */
 uniform float uInset;
@@ -42,7 +43,7 @@ float traceSolids(vec3 ro, vec3 rd, float tmax, out int what, out int idx) {
   }
   int i = clamp(int(floor((ro.z - (ROW0 - 0.5 * ROW_STEP)) / ROW_STEP)), 0, ROWS - 1);
   int s = rd.z >= 0.0 ? 1 : -1;
-  for (int k = 0; k < ROWS; k++) {
+  for (int k = 0; k < uRowsN; k++) {
     float zc = ROW0 + float(i) * ROW_STEP;
     bool found = false;
     float t = boxT(ro, inv, vec3(-HALF_W - 1.0, CEIL - BEAM_DROP, zc - BEAM_HALF), vec3(HALF_W + 1.0, CEIL + 0.5, zc + BEAM_HALF));

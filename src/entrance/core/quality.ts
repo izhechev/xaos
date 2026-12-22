@@ -129,7 +129,10 @@ export function pickQuality(renderer: WebGLRenderer, wanted: Tier | 'auto'): Qua
   }
   const q = { ...TIERS[tier] };
   q.anisotropy = Math.min(q.anisotropy, renderer.capabilities.getMaxAnisotropy());
-  q.msaa = Math.min(q.msaa, renderer.capabilities.maxSamples);
+  // Some phones multisample 8-bit targets only.
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const counts = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES) as Int32Array | null;
+  q.msaa = counts ? Math.max(0, ...[...counts].filter((n) => n <= q.msaa)) : 0;
   return q;
 }
 

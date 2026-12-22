@@ -66,6 +66,10 @@ export class FullscreenPass {
     renderer.render(this.mesh, FullscreenPass.camera);
   }
 
+  async compile(renderer: WebGLRenderer): Promise<void> {
+    await renderer.compileAsync(this.mesh, FullscreenPass.camera);
+  }
+
   dispose(): void {
     this.material.dispose();
   }

@@ -68,7 +68,7 @@ uniform float uSculptureShadow;
 float sdfShadow(vec2 xy, float pen) {
   vec2 uv = (xy - uSculptureBox.xy) * uSculptureBox.zw;
   vec2 o = max(abs(uv - 0.5) - 0.5, 0.0) / uSculptureBox.zw;
-  float d = texture(tSdf, clamp(uv, 0.002, 0.998)).r + length(o);
+  float d = textureLod(tSdf, clamp(uv, 0.002, 0.998), 0.0).r + length(o);
   return mix(1.0, smoothstep(-pen, pen, d), uSculptureShadow);
 }
 float shadowFrom(vec3 p, vec3 l, float size) {
@@ -102,6 +102,7 @@ uniform float uFog;
 uniform float uTime;
 uniform float uFrame;
 uniform float uFall;
+uniform int uSteps;
 
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / pow(1.0 + g2 - 2.0 * g * c, 1.5); }
 
@@ -116,21 +117,21 @@ void main() {
   vec3 L = vec3(0.0);
   float T = 1.0, prev = 0.0;
   float phase1 = mix(1.0, hg(dot(d, -HOLE_DIR), 0.45), 0.7);
-  for (int i = 0; i < STEPS; i++) {
-    float x = (float(i) + j) / float(STEPS), x1 = (float(i) + 1.0) / float(STEPS);
+  for (int i = 0; i < uSteps; i++) {
+    float x = (float(i) + j) / float(uSteps), x1 = (float(i) + 1.0) / float(uSteps);
     float t = len * x * (0.45 + 0.55 * x), e = len * x1 * (0.45 + 0.55 * x1);
     float dt = e - prev;
     prev = e;
     vec3 p = uEye + d * t;
     vec3 q = p * vec3(0.10, 0.16, 0.10) + vec3(uTime * 0.012, -uTime * 0.004, uTime * 0.018);
-    float n = texture(tFogNoise, q).r;
-    float n2 = texture(tFogNoise, q * 2.7 + 0.37).r;
+    float n = textureLod(tFogNoise, q, 0.0).r;
+    float n2 = textureLod(tFogNoise, q * 2.7 + 0.37, 0.0).r;
     float dens = uFog * (0.35 + 1.0 * n * (0.55 + 0.9 * n2)) * (1.0 + 1.3 * exp(-p.y * 1.5));
     if (uFall >= 0.0) {
       /* A curtain of grit coming down through the breach, tearing as it falls. */
       float front = CEIL + 0.4 - 1.5 * uFall - 0.22 * uFall * uFall;
       float body = breachBeam(p) * smoothstep(front - 0.5, front + 0.9, p.y + (n2 - 0.5) * 2.2);
-      dens += uFog * 7.0 * body * smoothstep(0.35, 0.75, texture(tFogNoise, vec3(q.x * 4.0, q.y * 1.4 + uFall * 0.35, q.z * 4.0)).r) * exp(-uFall * 0.5);
+      dens += uFog * 7.0 * body * smoothstep(0.35, 0.75, textureLod(tFogNoise, vec3(q.x * 4.0, q.y * 1.4 + uFall * 0.35, q.z * 4.0), 0.0).r) * exp(-uFall * 0.5);
     }
     vec4 v = volumeAt(p);
     v.x *= mix(1.0, shadowFrom(p, STRUGGLE_POS, 0.10), 0.85) * mix(1.0, hg(dot(d, normalize(STRUGGLE_POS - p)), 0.5), 0.55);
@@ -194,8 +195,8 @@ export class FogPass {
         uInvViewProj: { value: this.invViewProj },
         uFrame: { value: 0 },
         uFall: this.fall,
+        uSteps: { value: steps },
       },
-      { defines: { STEPS: steps } },
     );
     this.blur = new FullscreenPass(BLUR_FRAG, { tFog: { value: null }, tDepth: { value: null }, uDir: { value: new Vector2() }, uClip: { value: new Vector2(0.1, 100) } });
   }

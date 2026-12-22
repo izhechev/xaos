@@ -267,6 +267,8 @@ uniform sampler2D tForm;     /* r height, gb slope, a squared slope */
 uniform sampler2D tFlow;
 uniform vec4 uSculptureBox;
 uniform float uPresence;
+uniform int uSub;                /* = SUBSAMPLES */
+uniform int uSelf;               /* = SELF_STEPS */
 
 vec2 formUv(vec2 p) { return (p - uSculptureBox.xy) * uSculptureBox.zw; }
 #if SUBSAMPLES == 4
@@ -313,34 +315,37 @@ void main() {
    * sixty degrees inside two pixels. So the relief is resampled inside the pixel and
    * the reflections, not the normals, are averaged.
    */
-  vec2 ex = dFdx(uv), ey = dFdy(uv);
   vec2 lift = side == 0.0 ? vec2(0.0) : -nl.xy / max(abs(nl.z), 1e-3) - f.yz;
-  vec3 c = vec3(0.0), F = vec3(0.0), r = vec3(0.0), n = vec3(0.0);
-  float spread = 0.0, nv = 1.0;
-  for (int i = 0; i < SUBSAMPLES; i++) {
+  vec4 relief[SUBSAMPLES];
+#if SUBSAMPLES > 1
+  vec2 ex = dFdx(uv), ey = dFdy(uv);
+  relief[0] = texture(tForm, uv + ex * SUB[0].x + ey * SUB[0].y);
+  relief[1] = texture(tForm, uv + ex * SUB[1].x + ey * SUB[1].y);
+#if SUBSAMPLES > 2
+  relief[2] = texture(tForm, uv + ex * SUB[2].x + ey * SUB[2].y);
+  relief[3] = texture(tForm, uv + ex * SUB[3].x + ey * SUB[3].y);
+#endif
+#else
+  relief[0] = f;
+#endif
+  /* Curvature seen by this pixel widens the cone. */
+  vec3 n = normalize(M * nl), r = reflect(-v, n);
+  float nv = max(dot(n, v), 0.02);
+  float foot = min(max(length(dFdx(r)), length(dFdy(r))), 0.5);
+  float spread = max(foot * 0.45 / float(SUBSAMPLES), rough * rough * 1.2);
+  vec3 c = vec3(0.0), F = vec3(0.0);
+  for (int i = 0; i < uSub; i++) {
     vec3 m = nl;
     float turnRate = 0.0;
-#if SUBSAMPLES > 1
     if (torn < 0.5) {
-      vec2 o = SUB[i];
-      vec4 q = texture(tForm, uv + ex * o.x + ey * o.y);
+      vec4 q = relief[i];
       m = normalize(vec3(-(q.yz + lift), 1.0)) * vec3(1.0, 1.0, side);
       turnRate = sqrt(max(q.w - dot(q.yz, q.yz), 0.0)) / (1.0 + dot(q.yz, q.yz));
     }
-#else
-    turnRate = sqrt(max(f.w - dot(f.yz, f.yz), 0.0)) / (1.0 + dot(f.yz, f.yz)) * (1.0 - torn);
-#endif
     vec3 ni = normalize(M * m);
     float d = dot(ni, v);
     if (d < 0.02) { ni = normalize(ni + v * (0.02 - d)); d = 0.02; }
-    vec3 ri = reflect(-v, ni);
-    if (i == 0) {
-      /* Curvature seen by this pixel widens the cone. */
-      float foot = min(max(length(dFdx(ri)), length(dFdy(ri))), 0.5);
-      spread = max(foot * 0.45 / float(SUBSAMPLES), rough * rough * 1.2);
-      r = ri; n = ni; nv = d;
-    }
-    c += surroundings(vW, ri, max(spread, turnRate * 1.5));
+    c += surroundings(vW, reflect(-v, ni), max(spread, turnRate * 1.5));
     F += fresnel(d, rough);
   }
   c /= float(SUBSAMPLES);
@@ -352,7 +357,7 @@ void main() {
   vec3 rl = transpose(M) * r;
   rl.z *= side;
   float s = 0.035;
-  for (int i = 0; i < SELF_STEPS; i++) {
+  for (int i = 0; i < uSelf; i++) {
     vec3 q = vec3(vL.xy, abs(vL.z)) + rl * s;
     vec4 h = textureLod(tForm, formUv(q.xy), 1.0);
     if (h.x > 0.02 && q.z < h.x && q.z > -h.x) {
@@ -405,6 +410,6 @@ export function createChromeMaterial(shared: SharedUniforms, sculpture: Uniforms
     fragmentShader: CHROME_FRAG,
     defines,
     side: DoubleSide,
-    uniforms: { ...shared, ...lightUniforms, ...sculpture },
+    uniforms: { ...shared, ...lightUniforms, ...sculpture, uSub: { value: o.subsamples }, uSelf: { value: o.selfSteps } },
   });
 }
