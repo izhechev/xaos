@@ -1,15 +1,17 @@
 import './ui/enter-control.css';
 import { Entrance } from './entrance.ts';
-import type { EntranceOptions, Handoff, Phase } from './entrance.ts';
+import type { EntranceOptions, Handoff, House, Phase } from './entrance.ts';
 import { createFallback } from './fallback.ts';
 
-export type { EntranceOptions, Handoff, Phase };
+export type { EntranceOptions, Handoff, House, Phase };
 
 /** What the rest of the site gets to hold on to. */
 export interface EntranceHandle {
   /** Resolves when the opening starts. */
   readonly ready: Promise<void>;
   readonly phase: Phase;
+  /** What the next chapter can start preparing with. Null until it stands, and where there is no WebGL. */
+  readonly house: House | null;
   /** Same as clicking the control. */
   enter(): void;
   /** Back to black, from the top. */
@@ -32,7 +34,7 @@ export const hasWebGL = (): boolean => {
  *
  *   const entrance = createEntrance({
  *     container: document.getElementById('stage')!,
- *     onComplete: ({ audio }) => { entrance.dispose(); startNextChapter(audio); },
+ *     onComplete: ({ audio, takeHouse }) => startNextChapter(takeHouse(), audio),
  *   });
  */
 export function createEntrance(options: EntranceOptions): EntranceHandle {

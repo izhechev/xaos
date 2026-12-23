@@ -1,9 +1,10 @@
 import type { EntranceOptions, Phase } from './entrance.ts';
 import type { EntranceHandle } from './index.ts';
-import { clamp01, smoothstep } from './core/random.ts';
+import { Speakers } from '../garage/audio/speakers.ts';
+import { clamp01, smoothstep } from '../garage/core/random.ts';
 import { isPortrait } from './director/camera.ts';
-import { forge } from './logo/forge.ts';
-import { LOCKUP_LINE, LOCKUP_STACK } from './logo/lettering.ts';
+import { forge } from '../garage/logo/forge.ts';
+import { LOCKUP_LINE, LOCKUP_STACK } from '../garage/logo/lettering.ts';
 import { EnterControl } from './ui/enter-control.ts';
 
 /**
@@ -78,16 +79,22 @@ export function createFallback(o: EntranceOptions): EntranceHandle {
     canvas.style.opacity = '0';
     timer = window.setTimeout(() => {
       phase = 'dark';
-      o.onComplete?.({ audio: null });
+      o.onComplete?.({ audio: null, speakers: new Speakers(), takeHouse: () => null });
     }, 2500);
   };
-  paint();
-  reveal();
+  if (o.skip) {
+    phase = 'dark';
+    setTimeout(() => o.onComplete?.({ audio: null, speakers: new Speakers(), takeHouse: () => null }), 0);
+  } else {
+    paint();
+    reveal();
+  }
   return {
     ready: Promise.resolve(),
     get phase() {
       return phase;
     },
+    house: null,
     enter,
     replay: () => {
       clearTimeout(timer);

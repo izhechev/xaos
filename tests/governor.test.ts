@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Governor } from '../src/entrance/core/quality.ts';
+import { Governor } from '../src/garage/core/quality.ts';
 
 /** Plays n seconds on a machine whose frames take frameTime(scale) milliseconds. */
 function play(g: Governor, seconds: number, frameTime: (scale: number) => number): number[] {

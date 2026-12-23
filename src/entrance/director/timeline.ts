@@ -1,4 +1,4 @@
-import { clamp01, lerp, noise1, smoothstep } from '../core/random.ts';
+import { clamp01, lerp, noise1, smoothstep } from '../../garage/core/random.ts';
 
 /**
  * The cut. Pure functions of time, so any moment can be rendered on its own and

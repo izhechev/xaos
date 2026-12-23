@@ -1,34 +1,38 @@
 import { Data3DTexture, DataTexture, Group, LinearSRGBColorSpace, PerspectiveCamera, Scene, Vector3, Vector4, WebGLRenderer } from 'three';
-import { Dust } from './atmosphere/dust.ts';
-import { Sparks } from './atmosphere/sparks.ts';
+import { Dust } from '../garage/atmosphere/dust.ts';
+import { Sparks } from '../garage/atmosphere/sparks.ts';
 import { EntranceAudio } from './audio/engine.ts';
-import type { SoundBank } from './audio/synth.ts';
-import { LightBaker } from './bake/lighting.ts';
-import { compiled, startCompiling } from './core/gpu.ts';
-import type { Draw, Uniforms } from './core/gpu.ts';
-import { Pointer } from './core/pointer.ts';
-import { Governor, pickQuality } from './core/quality.ts';
-import type { Quality, Tier } from './core/quality.ts';
-import { clamp01, lerp, mulberry32, noise1, range, smoothstep } from './core/random.ts';
-import type { Rng } from './core/random.ts';
-import { Workshop } from './core/workshop.ts';
+import { Speakers } from '../garage/audio/speakers.ts';
+import { LightBaker } from '../garage/bake/lighting.ts';
+import { breathe, rehearse, solve } from '../garage/core/backstage.ts';
+import { compiled, startCompiling } from '../garage/core/gpu.ts';
+import type { Draw, Uniforms } from '../garage/core/gpu.ts';
+import { Pointer } from '../garage/core/pointer.ts';
+import { Governor, pickQuality } from '../garage/core/quality.ts';
+import type { Quality, Tier } from '../garage/core/quality.ts';
+import { clamp01, lerp, mulberry32, noise1, range, smoothstep } from '../garage/core/random.ts';
+import type { Rng } from '../garage/core/random.ts';
+import { Workshop } from '../garage/core/workshop.ts';
 import { CameraRig, isPortrait } from './director/camera.ts';
 import { EventClock } from './director/events.ts';
 import type { AmbientEvent } from './director/events.ts';
 import { DARK, exitState, LEAVING, OPENING, openingControl, openingDolly, openingDust, openingLight, openingPresence, openingSweep } from './director/timeline.ts';
 import type { Exit, Light } from './director/timeline.ts';
-import { createSharedUniforms } from './glsl/lit.ts';
-import { Debris } from './logo/debris.ts';
-import { LOCKUP_LINE, LOCKUP_STACK } from './logo/lettering.ts';
-import { createSculptureUniforms, Sculpture } from './logo/sculpture.ts';
-import { defaultGrade, Pipeline } from './post/pipeline.ts';
+import { createSharedUniforms } from '../garage/glsl/lit.ts';
+import { Debris } from '../garage/logo/debris.ts';
+import { LOCKUP_LINE, LOCKUP_STACK } from '../garage/logo/lettering.ts';
+import type { ShardData } from '../garage/logo/forge.ts';
+import { createSculptureUniforms, Sculpture } from '../garage/logo/sculpture.ts';
+import { defaultGrade, Pipeline } from '../garage/post/pipeline.ts';
 import { EnterControl } from './ui/enter-control.ts';
-import { floorUniforms, RIPPLES } from './world/floor.material.ts';
-import { Garage } from './world/garage.ts';
-import { buildCharts } from './world/layout.ts';
-import { propUniforms } from './world/props.material.ts';
-import { bakeWorldTextures } from './world/textures.ts';
-import type { WorldTextures } from './world/textures.ts';
+import { floorUniforms, RIPPLES } from '../garage/world/floor.material.ts';
+import { buildSet, disposeSet, Garage } from '../garage/world/garage.ts';
+import type { GarageSet } from '../garage/world/garage.ts';
+import { buildCharts } from '../garage/world/layout.ts';
+import type { Chart } from '../garage/world/layout.ts';
+import { propUniforms } from '../garage/world/props.material.ts';
+import { bakeWorldTextures } from '../garage/world/textures.ts';
+import type { WorldTextures } from '../garage/world/textures.ts';
 
 export type Phase = 'forging' | 'opening' | 'idle' | 'leaving' | 'dark';
 
@@ -46,6 +50,8 @@ export interface EntranceOptions {
   reducedMotion?: boolean;
   /** Fixes the random events. Leave out so that no two visits are alike. */
   seed?: number;
+  /** Nothing to see here: builds only what the next chapter moves into, and completes. */
+  skip?: boolean;
   /** false: nothing runs by itself, call step(). For recording and tests. */
   autoplay?: boolean;
 }
@@ -53,6 +59,30 @@ export interface EntranceOptions {
 export interface Handoff {
   /** Still ringing out when the picture ends. Fade it with release(). Null if the visitor never allowed sound. */
   audio: EntranceAudio | null;
+  /** Belongs to whoever comes next. */
+  speakers: Speakers;
+  /**
+   * Moves the next chapter in: the entrance lets go of everything only it needed and is over
+   * for good. Without this call it stays as it is and can be replayed. Null where there is
+   * nothing to take, because the entrance ran without WebGL or has just lost it.
+   */
+  takeHouse(): House | null;
+}
+
+/** The garage as the entrance leaves it: dark, but standing. Whoever takes it also disposes of it. */
+export interface House {
+  /** The full-screen layer, with the canvas in it. */
+  root: HTMLElement;
+  renderer: WebGLRenderer;
+  quality: Quality;
+  governor: Governor;
+  textures: WorldTextures;
+  charts: Chart[];
+  set: GarageSet;
+  /** The relief of the metal, and what it broke into. */
+  metal: Uniforms;
+  shards: ShardData;
+  dispose(): void;
 }
 
 /** Light colours, linear. Cheap office tubes, cold street light, old signal glass. */
@@ -62,6 +92,8 @@ const POWER = [1.0, 1.0, 0.95, 0.72] as const;
 
 /** Made once: none of it depends on which way up the screen is. */
 interface World {
+  charts: Chart[];
+  set: GarageSet;
   garage: Garage;
   sculpture: Sculpture;
   debris: Debris;
@@ -69,8 +101,6 @@ interface World {
   /** Sculpture and debris, so they can step out while the empty garage is photographed. */
   metal: Group;
 }
-
-const breathe = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 export class Entrance {
   phase: Phase = 'forging';
@@ -131,8 +161,7 @@ export class Entrance {
   private last = 0;
   private disposed = false;
   private lost = false;
-  private bank: SoundBank | null = null;
-  private live: AudioContext | null = null;
+  private readonly speakers = new Speakers();
   audio: EntranceAudio | null = null;
   /** Everything that made a sound, for the offline mix of the preview. */
   readonly cues: { t: number; event?: AmbientEvent; leave?: boolean }[] = [];
@@ -179,9 +208,11 @@ export class Entrance {
 
     this.ready = this.attempt();
     // Second in the worker's queue: nobody can hear it before they have clicked.
-    void this.workshop.sound().then((b) => {
-      this.bank = b;
-      this.tune();
+    void this.workshop.sound().then((b) => this.speakers.load(b));
+    this.speakers.ready((ctx, bank) => {
+      if (this.disposed || o.skip) return;
+      this.audio = new EntranceAudio(ctx, bank);
+      this.audio.start(ctx.currentTime + 0.02);
     });
     if (o.autoplay !== false) {
       this.last = performance.now();
@@ -209,14 +240,15 @@ export class Entrance {
   private furnish(): World {
     const { renderer: r, quality: q, shared } = this;
     const charts = buildCharts();
-    const garage = new Garage(shared, this.textures, charts, { lightmapScale: q.lightmapScale, floorMap: q.floorMap, anisotropy: q.anisotropy });
+    const set = buildSet(charts, { lightmapScale: q.lightmapScale, floorMap: q.floorMap, anisotropy: q.anisotropy });
+    const garage = new Garage(shared, this.textures, set);
     const sculpture = new Sculpture(r, shared, this.metal, { probeSize: q.probe, selfSteps: q.selfSteps, haze: q.haze, subsamples: q.subsamples });
     const debris = new Debris(shared, this.metal, q.debris);
     const baker = new LightBaker(r, charts, { scale: q.lightmapScale, passes: q.bakePasses, volume: q.volume });
     const metal = new Group();
     metal.add(sculpture.mesh, sculpture.shards, debris.group);
     garage.root.add(metal);
-    return { garage, sculpture, debris, baker, metal };
+    return { charts, set, garage, sculpture, debris, baker, metal };
   }
 
   /** Everything that lives on the GPU. */
@@ -225,6 +257,7 @@ export class Entrance {
     if (w) {
       this.scene.remove(w.garage.root);
       [w.garage, w.sculpture, w.debris, w.baker].forEach((d) => d.dispose());
+      disposeSet(w.set);
       this.world = null;
     }
     this.warm = false;
@@ -297,6 +330,13 @@ export class Entrance {
     if (stale()) return;
     const w = (this.world ??= this.furnish());
     const { garage, sculpture, debris, baker } = w;
+    if (this.o.skip) {
+      const data = await forging;
+      if (stale()) return;
+      sculpture.pour(r, data);
+      this.finish();
+      return;
+    }
     const draws: Draw[] = [
       ...garage.draws,
       ...sculpture.draws,
@@ -315,7 +355,7 @@ export class Entrance {
     if (!this.warm) startCompiling(r, [...draws.map((d) => d.material), ...this.pipeline.materials]);
     const mask = Sculpture.mask(data);
     baker.begin(mask);
-    const [solved, rehearsed] = await Promise.all([this.solve(baker, stale), this.warm || this.rehearse(draws, stale)]);
+    const [solved, rehearsed] = await Promise.all([this.lighten(baker, stale), this.warm || this.rehearse(draws, stale)]);
     mask.texture.dispose();
     if (!solved || !rehearsed || stale()) return;
     shared.tVolume.value = baker.volume.texture;
@@ -336,56 +376,23 @@ export class Entrance {
     this.start();
   }
 
-  /**
-   * Drivers leave the last part of compiling to the first draw, so every mesh is drawn
-   * once with everything it will ever wear, one pixel of it, out of sight.
-   */
+  private async lighten(baker: LightBaker, stale: () => boolean): Promise<boolean> {
+    const done = await solve(this.renderer, baker, stale);
+    performance.mark('xaos lit');
+    return done;
+  }
+
   private async rehearse(draws: Draw[], stale: () => boolean): Promise<boolean> {
     const { renderer: r, camera } = this;
-    for (const { mesh, material, variant } of draws) {
-      await compiled(r, material, stale);
-      if (stale()) return false;
-      const { material: worn, visible } = mesh;
-      mesh.material = material;
-      mesh.visible = true;
+    const done = await rehearse(r, draws, stale, (mesh, variant) => {
       if (variant === 'PROBE') {
         r.setRenderTarget(this.world!.sculpture.probe, 0);
         r.render(mesh, camera);
       } else this.pipeline.warm(mesh, camera, variant);
-      mesh.material = worn;
-      mesh.visible = visible;
-      await breathe();
-    }
+    });
     for (const m of this.pipeline.materials) await compiled(r, m, stale);
     performance.mark('xaos compiled');
-    return !stale();
-  }
-
-  /** Bakes in slices of about ten milliseconds, so the dust keeps drifting. False if abandoned. */
-  private async solve(baker: LightBaker, stale: () => boolean): Promise<boolean> {
-    const gl = this.renderer.getContext() as WebGL2RenderingContext;
-    const flying: { fence: WebGLSync | null; since: number }[] = [];
-    let steps = 2;
-    let last = 0;
-    for (let done = false; !done || flying.length; ) {
-      while (!done && flying.length < 2) {
-        const since = performance.now();
-        for (let i = 0; i < steps && !done; i++) done = baker.step();
-        flying.push({ fence: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), since });
-        gl.flush();
-      }
-      await breathe();
-      if (stale()) return false;
-      const { fence, since } = flying[0]!;
-      if (fence && gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) continue;
-      gl.deleteSync(fence);
-      flying.shift();
-      const now = performance.now();
-      steps = Math.max(1, Math.min(16, Math.round((steps * 10) / Math.max(1, now - Math.max(since, last)))));
-      last = now;
-    }
-    performance.mark('xaos lit');
-    return true;
+    return done && !stale();
   }
 
   /** Times a few whole frames in the dark, so the opening starts at a resolution this GPU can hold. */
@@ -574,7 +581,7 @@ export class Entrance {
     this.control.show((this.phase === 'idle' || wasOpening ? openingControl(t) : 0) * lerp(0.62, 0.95, clamp01(l.level[0] * 0.5 + l.level[3] * 0.5)) * (this.relight >= 0 ? smoothstep(1.2, 2.4, this.idle) : 1));
 
     const a: { light: number; strike: number; hover: number } = { light: l.level[0], strike: l.strike, hover: h };
-    if (this.audio && this.live) this.audio.frame(a, this.live.currentTime);
+    if (this.audio) this.audio.frame(a, this.audio.ctx.currentTime);
     if (this.o.autoplay === false) this.lightLog.push({ t: this.clock, ...a });
 
     if (x && this.exit >= LEAVING) this.finish();
@@ -682,7 +689,7 @@ export class Entrance {
 
   private sound(e: AmbientEvent): void {
     this.cues.push({ t: this.clock, event: e });
-    if (this.audio && this.live) this.audio.event(e, this.live.currentTime + 0.01);
+    if (this.audio) this.audio.event(e, this.audio.ctx.currentTime + 0.01);
   }
 
   /** A bead gathers at a tip, lets go, falls, and the water answers. */
@@ -743,7 +750,7 @@ export class Entrance {
       this.resize();
       this.draw();
     }
-    if (this.audio && this.live) this.audio.leave(this.live.currentTime + 0.01, this.calm);
+    if (this.audio) this.audio.leave(this.audio.ctx.currentTime + 0.01, this.calm);
     this.o.onEnter?.();
   }
 
@@ -753,7 +760,44 @@ export class Entrance {
     r.setRenderTarget(null);
     r.setClearColor(0x000000, 1);
     r.clear();
-    this.o.onComplete?.({ audio: this.audio });
+    this.o.onComplete?.({ audio: this.audio, speakers: this.speakers, takeHouse: () => this.moveOut() });
+  }
+
+  /** What the next chapter could already start preparing with. It still belongs to the entrance. */
+  get house(): House | null {
+    const w = this.world;
+    const shards = w?.sculpture.pieces;
+    if (!w || !shards || this.lost || this.disposed) return null;
+    const { root, renderer, quality, governor, textures, metal } = this;
+    const { charts, set, sculpture } = w;
+    return {
+      root,
+      renderer,
+      quality,
+      governor,
+      textures,
+      charts,
+      set,
+      metal,
+      shards,
+      dispose: () => {
+        [sculpture.relief, textures].forEach((d) => d.dispose());
+        disposeSet(set);
+        renderer.dispose();
+        root.remove();
+      },
+    };
+  }
+
+  private moveOut(): House | null {
+    const { house, world: w } = this;
+    if (!house || !w) return null;
+    this.leave();
+    this.scene.clear();
+    [w.garage, w.debris, w.baker, this.dust, this.sparks, this.pipeline].forEach((d) => d.dispose());
+    w.sculpture.retire();
+    this.world = null;
+    return house;
   }
 
   /** Back to black, from the top. For development, or for a visitor who returns. */
@@ -772,7 +816,7 @@ export class Entrance {
     this.dust.uniforms['uFall']!.value = -1;
     this.rig.cut();
     this.world?.sculpture.setBroken(false);
-    if (this.audio && this.live) this.audio.reset(this.live.currentTime);
+    if (this.audio) this.audio.reset(this.audio.ctx.currentTime);
     // Turned since the lettering was forged.
     if (this.portrait !== isPortrait(this.camera.aspect)) this.rebuild();
   }
@@ -787,30 +831,14 @@ export class Entrance {
 
   /* -------------------------------------------------------------- housekeeping */
 
-  /** Any gesture. The context has to be opened inside it; the sounds may still be on their way. */
+  /** Any gesture. */
   private wake(): void {
-    if (this.o.autoplay === false) return;
-    if (!this.live) {
-      try {
-        this.live = new AudioContext({ latencyHint: 'interactive' });
-      } catch {
-        return;
-      }
-    }
-    if (this.live.state === 'suspended') void this.live.resume();
-    this.tune();
-  }
-
-  private tune(): void {
-    if (this.audio || !this.live || !this.bank || this.disposed) return;
-    this.audio = new EntranceAudio(this.live, this.bank);
-    this.audio.start(this.live.currentTime + 0.02);
+    if (this.o.autoplay !== false) this.speakers.wake();
   }
 
   private visibility(): void {
-    if (document.hidden) void this.live?.suspend();
-    else {
-      void this.live?.resume();
+    this.speakers.hush(document.hidden);
+    if (!document.hidden) {
       this.last = performance.now();
       this.governor.reset();
     }
@@ -831,18 +859,23 @@ export class Entrance {
     if (this.portrait !== null && this.portrait !== isPortrait(w / h) && this.phase !== 'leaving' && this.phase !== 'dark') this.rebuild();
   }
 
-  dispose(): void {
-    if (this.disposed) return;
+  /** Stops listening and running. The GPU is somebody else's business. */
+  private leave(): void {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.abort.abort();
     this.control.dispose();
     this.pointer.dispose();
     this.workshop.dispose();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.leave();
     this.strip();
     this.renderer.dispose();
     this.root.remove();
-    // Once it has been handed over, the sound belongs to the next chapter.
-    if (this.phase !== 'dark') void this.live?.close();
+    // Once the screen has gone black, the sound belongs to the next chapter.
+    if (this.phase !== 'dark') this.speakers.close();
   }
 }

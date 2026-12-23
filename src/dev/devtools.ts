@@ -1,16 +1,18 @@
 import type { Entrance, Phase } from '../entrance/entrance.ts';
 import type { EntranceHandle } from '../entrance/index.ts';
+import type { ScreeningHandle } from '../screening/index.ts';
 
 const frame = (): Promise<number> => new Promise((r) => requestAnimationFrame(r));
 const isEntrance = (h: EntranceHandle): h is Entrance => 'seek' in h;
 
 /** Keyboard shortcuts and a console handle. Never part of a normal visit: R replays, 1-7 jump, F shows frame times. */
-export function attach(handle: EntranceHandle): void {
-  Object.assign(window, { xaos: handle });
+export function attach(handle: EntranceHandle, next: () => ScreeningHandle | null = () => null): void {
+  Object.assign(window, { xaos: handle, screening: next });
   addEventListener('keydown', (k) => {
     if (k.metaKey || k.ctrlKey || k.altKey) return;
     const key = k.key.toLowerCase();
-    if (key === 'r') handle.replay();
+    // Once the next chapter has moved in there is no way back but the door.
+    if (key === 'r') (next()?.stage ?? 'dark') === 'dark' ? handle.replay() : location.reload();
     if (!isEntrance(handle)) return;
     if (/^[1-7]$/.test(key)) handle.seek(Number(key));
     if (key === 'f') meter(handle);

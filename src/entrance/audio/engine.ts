@@ -1,8 +1,8 @@
-import { mulberry32, range } from '../core/random.ts';
+import { mulberry32, range } from '../../garage/core/random.ts';
 import type { AmbientEvent } from '../director/events.ts';
 import { EXIT } from '../director/timeline.ts';
-import { RATE } from './synth.ts';
-import type { SoundBank, Stereo } from './synth.ts';
+import { Mixer } from '../../garage/audio/mixer.ts';
+import type { SoundBank } from '../../garage/audio/synth.ts';
 
 export interface AudioFrame {
   /** Level of the failing tube, 0..1. */
@@ -11,49 +11,23 @@ export interface AudioFrame {
   hover: number;
 }
 
-interface PlayOptions {
-  gain?: number;
-  pan?: number;
-  rate?: number;
-  wet?: number;
-  loop?: boolean;
-  offset?: number;
-}
-
 /**
  * The mix. Works on a live or an offline context, so the recorded preview uses
  * exactly the sound a visitor hears.
  */
-export class EntranceAudio {
-  private readonly master: GainNode;
+export class EntranceAudio extends Mixer {
   private readonly ambience: GainNode;
-  private readonly wet: GainNode;
   private readonly humNear: GainNode;
   private readonly humFar: GainNode;
   private readonly strain: BiquadFilterNode;
   private readonly rnd = mulberry32(Math.floor(Math.random() * 1e9));
-  private readonly buffers = new Map<Float32Array, AudioBuffer>();
   private lastLight = 0;
   private lastTick = -1;
   private left = false;
   private loops: AudioBufferSourceNode[] = [];
 
-  constructor(readonly ctx: BaseAudioContext, private readonly bank: SoundBank, out: AudioNode = ctx.destination) {
-    const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -7;
-    limiter.knee.value = 5;
-    limiter.ratio.value = 14;
-    limiter.attack.value = 0.002;
-    limiter.release.value = 0.16;
-    this.master = ctx.createGain();
-    this.master.gain.value = 0.9;
-    this.master.connect(limiter).connect(out);
-    const verb = ctx.createConvolver();
-    verb.normalize = true;
-    verb.buffer = this.stereo(bank.impulse);
-    this.wet = ctx.createGain();
-    this.wet.gain.value = 1;
-    this.wet.connect(verb).connect(this.master);
+  constructor(ctx: BaseAudioContext, bank: SoundBank, out: AudioNode = ctx.destination) {
+    super(ctx, bank, out);
     this.ambience = ctx.createGain();
     this.ambience.gain.value = 0;
     this.strain = ctx.createBiquadFilter();
@@ -63,51 +37,6 @@ export class EntranceAudio {
     this.humNear = ctx.createGain();
     this.humFar = ctx.createGain();
     this.humNear.gain.value = this.humFar.gain.value = 0;
-  }
-
-  private mono(a: Float32Array): AudioBuffer {
-    let b = this.buffers.get(a);
-    if (!b) {
-      b = this.ctx.createBuffer(1, a.length, RATE);
-      b.copyToChannel(a as Float32Array<ArrayBuffer>, 0);
-      this.buffers.set(a, b);
-    }
-    return b;
-  }
-
-  private stereo(a: Stereo): AudioBuffer {
-    let b = this.buffers.get(a[0]);
-    if (!b) {
-      b = this.ctx.createBuffer(2, a[0].length, RATE);
-      b.copyToChannel(a[0] as Float32Array<ArrayBuffer>, 0);
-      b.copyToChannel(a[1] as Float32Array<ArrayBuffer>, 1);
-      this.buffers.set(a[0], b);
-    }
-    return b;
-  }
-
-  private play(sound: Float32Array | Stereo, when: number, bus: AudioNode, o: PlayOptions = {}): AudioBufferSourceNode {
-    const { ctx } = this;
-    const s = ctx.createBufferSource();
-    s.buffer = Array.isArray(sound) ? this.stereo(sound) : this.mono(sound);
-    s.loop = o.loop ?? false;
-    s.playbackRate.value = o.rate ?? 1;
-    const g = ctx.createGain();
-    g.gain.value = o.gain ?? 1;
-    let tail: AudioNode = s.connect(g);
-    if (o.pan !== undefined) {
-      const p = ctx.createStereoPanner();
-      p.pan.value = o.pan;
-      tail = g.connect(p);
-    }
-    tail.connect(bus);
-    if (o.wet) {
-      const w = ctx.createGain();
-      w.gain.value = o.wet;
-      tail.connect(w).connect(this.wet);
-    }
-    s.start(when, o.offset ?? 0);
-    return s;
   }
 
   /** Fades the room up. */
@@ -212,14 +141,6 @@ export class EntranceAudio {
     this.play(bank.rush, when + EXIT.rush, master, { gain: 0.42, wet: 0.16 });
     // What is left after the picture has gone.
     this.play(bank.creaks[2]!, when + 2.7, master, { gain: 0.02, rate: 0.42, wet: 0.5 });
-  }
-
-  /** Fades everything out, e.g. before the next chapter takes over. */
-  release(when: number, seconds: number): void {
-    const g = this.master.gain;
-    g.cancelScheduledValues(when);
-    g.setValueAtTime(g.value, when);
-    g.linearRampToValueAtTime(0, when + seconds);
   }
 
   /** Back to the start of the scene. */

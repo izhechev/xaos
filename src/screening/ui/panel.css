@@ -1,0 +1,138 @@
+.xaos-screening {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.xaos-screening[data-live] {
+  visibility: visible;
+}
+
+.xaos-screening a {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  color: rgb(222 230 224);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: default;
+}
+
+/* The garage lights up what has the focus. This is for eyes that miss it. */
+.xaos-screening a:focus {
+  outline: none;
+}
+
+.xaos-screening a:focus-visible::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: min(60%, 200px);
+  height: 1px;
+  transform: translateX(-50%);
+  background: currentColor;
+}
+
+.xaos-screening svg {
+  display: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 7.4;
+  stroke-linejoin: miter;
+  overflow: visible;
+}
+
+.xaos-player {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 0;
+  background: #000;
+  transform-origin: 0 0;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.7s ease-out;
+}
+
+.xaos-player[data-on] {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* While the video runs, the picture belongs to it. */
+.xaos-screening[data-playing] .xaos-picture {
+  visibility: hidden;
+}
+
+/* Without WebGL: the same words, no garage. */
+.xaos-screening.plain {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(36px, 7vh, 84px);
+  background: #000;
+  opacity: 0;
+  transition: opacity 1.6s ease-in;
+}
+
+.xaos-screening.plain[data-live] {
+  opacity: 1;
+}
+
+.xaos-screening.plain a {
+  position: relative;
+}
+
+.xaos-screening.plain svg {
+  display: block;
+  height: clamp(17px, 1.05vw + 8px, 26px);
+  width: auto;
+}
+
+.xaos-screening.plain .xaos-picture {
+  width: min(88vw, calc(62vh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(120% 130% at 50% 45%, rgb(74 66 58), rgb(30 27 25) 62%, rgb(14 13 13));
+  box-shadow: 0 0 120px rgb(120 104 88 / 0.22);
+}
+
+.xaos-screening.plain nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px clamp(28px, 6vw, 110px);
+}
+
+.xaos-screening.plain .xaos-name {
+  padding: 18px 10px;
+}
+
+.xaos-screening.plain a:is(:hover, :focus-visible) {
+  color: #fff;
+}
+
+.xaos-screening.plain .xaos-player {
+  position: absolute;
+}
+
+@media (max-aspect-ratio: 82/100) {
+  .xaos-screening.plain nav {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xaos-screening.plain,
+  .xaos-player {
+    transition-duration: 0.01s;
+  }
+}

@@ -1,8 +1,10 @@
 import { EntranceAudio } from '../entrance/audio/engine.ts';
-import { RATE, renderBank } from '../entrance/audio/synth.ts';
+import { RATE, renderBank } from '../garage/audio/synth.ts';
 import type { Entrance } from '../entrance/entrance.ts';
+import type { Screening } from '../screening/screening.ts';
+import { ScreeningAudio } from '../screening/sound.ts';
 
-/** Renders the sound of a captured run through the real mixer. Returns a WAV as base64. */
+/** Renders the sound of a captured run of the entrance through the real mixer. Returns a WAV as base64. */
 export async function mixdown(e: Entrance, seconds: number): Promise<string> {
   const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
   const audio = new EntranceAudio(ctx, renderBank());
@@ -12,7 +14,19 @@ export async function mixdown(e: Entrance, seconds: number): Promise<string> {
     if (c.leave) audio.leave(c.t, false);
     else if (c.event) audio.event(c.event, c.t);
   }
-  const b = await ctx.startRendering();
+  return wav(await ctx.startRendering());
+}
+
+/** The same for the screening, from the blackout on. */
+export async function mixdownScreening(s: Screening, seconds: number): Promise<string> {
+  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
+  const audio = new ScreeningAudio(ctx, renderBank());
+  audio.settle(0);
+  for (const c of s.cues) c.make(audio, c.t);
+  return wav(await ctx.startRendering());
+}
+
+function wav(b: AudioBuffer): string {
   const n = b.length;
   const d = new DataView(new ArrayBuffer(44 + n * 4));
   const str = (o: number, s: string): void => [...s].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { renderBank } from '../src/entrance/audio/synth.ts';
-import { GLYPHS, setLine } from '../src/entrance/ui/glyphs.ts';
-import { ATLAS, buildCharts, chartUv } from '../src/entrance/world/layout.ts';
+import { renderBank } from '../src/garage/audio/synth.ts';
+import { GLYPHS, setLine } from '../src/garage/ui/glyphs.ts';
+import { ATLAS, buildCharts, chartUv } from '../src/garage/world/layout.ts';
 
 test('lightmap charts fill the atlas without touching each other', () => {
   const used = new Uint8Array(ATLAS.w * ATLAS.h);

@@ -1,6 +1,6 @@
 import { Vector2, Vector3 } from 'three';
 import type { PerspectiveCamera } from 'three';
-import { clamp, lerp, noise1 } from '../core/random.ts';
+import { clamp, lerp, noise1 } from '../../garage/core/random.ts';
 
 /** Where the camera ends up, composed separately for wide and tall screens. */
 export interface Framing {

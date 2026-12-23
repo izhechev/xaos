@@ -1,5 +1,5 @@
-import type { Rng } from '../core/random.ts';
-import { range } from '../core/random.ts';
+import type { Rng } from '../../garage/core/random.ts';
+import { range } from '../../garage/core/random.ts';
 
 /**
  * Small things that happen in the garage when nobody asked. Each kind has its own

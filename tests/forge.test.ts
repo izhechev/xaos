@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { forge } from '../src/entrance/logo/forge.ts';
-import { LOCKUP_LINE, LOCKUP_STACK } from '../src/entrance/logo/lettering.ts';
+import { forge } from '../src/garage/logo/forge.ts';
+import { LOCKUP_LINE, LOCKUP_STACK } from '../src/garage/logo/lettering.ts';
 
 for (const [name, lockup] of [['line', LOCKUP_LINE], ['crest', LOCKUP_STACK]] as const) {
   const f = forge({ lockup, centre: [0, 2], texels: 1024, meshCell: 0.034, shardCell: 0.04, pieces: 240 });
