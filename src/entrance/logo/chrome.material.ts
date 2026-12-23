@@ -383,6 +383,10 @@ void main() {
     float pit = texture(tNoise, vL.xy * 1.3).z;
     c *= mix(mix(0.7, 0.95, smoothstep(0.02, 0.25, pit)), 1.0, film);
   }
+#ifdef SHARDS
+  /* Whatever reaches the lens has left the light: it passes as a dark shape, not as a white sheet. */
+  c *= mix(0.05, 1.0, smoothstep(0.6, 3.0, distance(uEye, vW)));
+#endif
   outColor = vec4(c * F * uPresence, 0.0);
   if (REFLECTION) {
     float T;

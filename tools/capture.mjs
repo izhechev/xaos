@@ -9,12 +9,14 @@
  * record takes --cues drip:1.5,arc:4.6 to place idle events by hand (seconds into
  * the idle phase); without it they fall wherever the seed puts them.
  *
+ * --resume <frames dir> carries on a recording that was interrupted.
+ *
  * Moments: a number is seconds into the opening, idle:n is n seconds after it has
  * finished, hover:n is n seconds of pointing at the control, exit:n is n seconds
  * after the click. They must be given in that order.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,10 +103,18 @@ if (mode === 'stills') {
   const idle = Number(opt.idle ?? 7);
   const out = resolve(String(opt.out ?? 'preview.mp4'));
   mkdirSync(dirname(out), { recursive: true });
-  const dir = mkdtempSync(join(tmpdir(), 'xaos-'));
+  const dir = opt.resume ? resolve(String(opt.resume)) : mkdtempSync(join(tmpdir(), 'xaos-'));
+  // The last frame may have been cut short along with the run, so that one is taken again.
+  const have = opt.resume ? readdirSync(dir).filter((f) => f.endsWith('.jpg')).length - 1 : 0;
+  console.log(`frames in ${dir}`);
   const tail = Number(opt.tail ?? 3.4);
   let n = 0;
   const frame = async () => {
+    if (n < have) {
+      await page.evaluate((dt) => window.xaos.skip(dt, dt), 1 / fps);
+      n++;
+      return;
+    }
     await page.evaluate((dt) => window.xaos.step(dt), 1 / fps);
     await shot(join(dir, `f${String(n++).padStart(5, '0')}.jpg`));
     if (n % 30 === 0) console.log(`${(n / fps).toFixed(1)} s, ${((Date.now() - t0) / 1000 / 60).toFixed(1)} min elapsed`);

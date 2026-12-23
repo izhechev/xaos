@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
   "description": "XAOS album site. Chapter 0: the entrance.",
   "scripts": {
     "dev": "vite",
