@@ -10,6 +10,18 @@ export interface PlayOptions {
   offset?: number;
 }
 
+/** Straight lines between the samples: plenty for the tail of a reverb. */
+export function resample(a: Float32Array, from: number, to: number): Float32Array<ArrayBuffer> {
+  if (from === to) return a as Float32Array<ArrayBuffer>;
+  const out = new Float32Array(Math.floor((a.length * to) / from));
+  for (let i = 0; i < out.length; i++) {
+    const at = (i * from) / to;
+    const j = Math.floor(at);
+    out[i] = a[j]! + ((a[j + 1] ?? a[j]!) - a[j]!) * (at - j);
+  }
+  return out;
+}
+
 /**
  * The room every chapter sounds in: one master with a limiter, one reverb. Works on a
  * live or an offline context, so a recording uses exactly the sound a visitor hears.
@@ -32,7 +44,12 @@ export class Mixer {
     this.master.connect(limiter).connect(out);
     const verb = ctx.createConvolver();
     verb.normalize = true;
-    verb.buffer = this.stereo(bank.impulse);
+    // A convolver takes only the context's own rate, which on a phone is often 48 kHz. Other buffers are resampled for us.
+    const [left, right] = bank.impulse.map((c) => resample(c, RATE, ctx.sampleRate));
+    const room = ctx.createBuffer(2, left!.length, ctx.sampleRate);
+    room.copyToChannel(left!, 0);
+    room.copyToChannel(right!, 1);
+    verb.buffer = room;
     this.wet = ctx.createGain();
     this.wet.gain.value = 1;
     this.wet.connect(verb).connect(this.master);

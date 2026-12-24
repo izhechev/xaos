@@ -41,7 +41,15 @@ export class Speakers {
 
   private tell(): void {
     const { ctx, bank } = this;
-    if (ctx && bank) for (const play of this.waiting.splice(0)) play(ctx, bank);
+    if (!ctx || !bank) return;
+    for (const play of this.waiting.splice(0)) {
+      try {
+        play(ctx, bank);
+      } catch (e) {
+        // A visit without sound is still a visit. The picture must not stop for it.
+        console.error('XAOS: no sound.', e);
+      }
+    }
   }
 
   hush(hidden: boolean): void {
