@@ -16,7 +16,13 @@ export function why(state: () => Record<string, unknown>): void {
   const info = gl?.getExtension('WEBGL_debug_renderer_info');
   const gpu = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : 'no WebGL2';
   gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  // When each thing happened, in seconds since the page opened.
+  const times: string[] = [];
+  let seen = '';
   setInterval(() => {
-    box.textContent = [`${innerWidth}x${innerHeight} @${devicePixelRatio}`, gpu, JSON.stringify(state()), ...errors].join('\n');
+    const s = state();
+    const now = `${String(s['entrance'])}/${String(s['stage'] ?? '-')}`;
+    if (now !== seen) times.push(`${(seen = now)} ${(performance.now() / 1000).toFixed(1)}s`);
+    box.textContent = [`${innerWidth}x${innerHeight} @${devicePixelRatio}`, gpu, JSON.stringify(s), times.join(', '), ...errors].join('\n');
   }, 500);
 }

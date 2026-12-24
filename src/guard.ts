@@ -2,9 +2,9 @@
  * The garage asks a lot of a phone's GPU. If it has not reached the film in this long after
  * the door, it never will as far as the visitor is concerned: better the words on black.
  */
-export const AFTER_DOOR = 20;
+export const AFTER_DOOR = 10;
 /** For those sent straight to a room, the garage has to be built first. */
-export const STRAIGHT_IN = 30;
+export const STRAIGHT_IN = 10;
 
 /** Calls fail once, unless done() is true within the time. Time in a hidden tab does not count. */
 export function guard(seconds: number, done: () => boolean, fail: () => void): void {
