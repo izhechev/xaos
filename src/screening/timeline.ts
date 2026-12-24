@@ -22,8 +22,8 @@ export interface Strike {
   title: number;
   /** Metres the title is out of focus by. */
   soft: number;
-  /** Light over the three bays. */
-  bays: [number, number, number];
+  /** Light over the four bays. */
+  bays: [number, number, number, number];
   /** What the paint gives back by itself. */
   beads: number;
   /** 0..1 along the last steps towards the sheet. */
@@ -39,7 +39,7 @@ export function strike(t: number, calm: boolean): Strike {
   if (calm) {
     // Reduced motion: the picture is simply there after a while.
     const b = smoothstep(2.4, 4.2, t);
-    return { lamp: smoothstep(0, 3, t), film: 1, slip: 0, title: smoothstep(2, 3.8, t), soft: 0.004, bays: [0, 0, 0], beads: b, walk: 1 };
+    return { lamp: smoothstep(0, 3, t), film: 1, slip: 0, title: smoothstep(2, 3.8, t), soft: 0.004, bays: [0, 0, 0, 0], beads: b, walk: 1 };
   }
   // The arc catches once and lets go. The second time it holds, runs hot, then settles.
   let lamp = 0;
@@ -49,7 +49,7 @@ export function strike(t: number, calm: boolean): Strike {
     lamp = Math.max(0.5 * Math.exp(-(t - 0.07) / 0.07), smoothstep(0, 0.05, d) * lerp(0.86, 1, smoothstep(0.4, 2, d)) * (1 - 0.05 * Math.max(0, noise1(t * 11, 5)) * (1 - smoothstep(1, 2.6, d))));
   }
   const pulse = (i: number): number => {
-    const d = t - BEAT.names - i * 0.34;
+    const d = t - BEAT.names - i * 0.28;
     return d < 0 ? 0 : smoothstep(0, 0.07, d) * Math.exp(-Math.max(0, d - 0.1) / 0.42);
   };
   return {
@@ -58,7 +58,7 @@ export function strike(t: number, calm: boolean): Strike {
     slip: t < BEAT.film ? 0 : settle((t - BEAT.film) / (BEAT.settled - BEAT.film)),
     title: smoothstep(BEAT.title, BEAT.title + 0.8, t),
     soft: lerp(0.13, 0.0045, ease((t - BEAT.title) / 1.3)),
-    bays: [0.8 * pulse(0), 0.8 * pulse(1), 0.8 * pulse(2)],
+    bays: [0.8 * pulse(0), 0.8 * pulse(1), 0.8 * pulse(2), 0.8 * pulse(3)],
     beads: smoothstep(BEAT.names, BEAT.names + 1.4, t),
     walk: ease(t / BEAT.rest),
   };

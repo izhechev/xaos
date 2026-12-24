@@ -1,11 +1,12 @@
 import type { House } from '../entrance/entrance.ts';
+import type { Room } from './passage.ts';
 import { createPlain } from './plain.ts';
 import { Screening } from './screening.ts';
 import type { Arrival, ScreeningOptions, Stage } from './screening.ts';
 import strip from './film/pari.webp';
 
 export { LINKS } from './links.ts';
-export type { Arrival, Stage };
+export type { Arrival, Room, Stage };
 
 /** What the rest of the site gets to hold on to. */
 export interface ScreeningHandle {
@@ -18,8 +19,10 @@ export interface ScreeningHandle {
   begin(arrival: Arrival): void;
   /** Same as clicking the picture. Only works inside a gesture. False where the video cannot be embedded. */
   play(): boolean;
-  /** Back to the film out of focus. */
-  stop(): void;
+  /** Back to the film out of focus. False if nothing was playing. */
+  stop(): boolean;
+  /** Through the sheet to the album behind it, or back. False if we are there already. */
+  go(room: Room, byKey?: boolean): boolean;
   dispose(): void;
 }
 

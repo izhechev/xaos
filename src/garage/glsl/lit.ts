@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Vector2, Vector3, Vector4 } from 'three';
 import type { IUniform } from 'three';
 import { BEAM_POWER, VOLUME_BOX } from '../bake/lighting.ts';
 import { LIGHTS_GLSL } from '../world/lights.glsl.ts';
@@ -37,6 +37,12 @@ export interface SharedUniforms {
   /** The film, for shaders compiled with SCREENING: its picture right now, and the lamp behind it. */
   tPicture: IUniform;
   uThrow: IUniform<number>;
+  /** And the visitor's torch: where it is held, where it points, how strong it is (cd) and how wide (tangent of the half angle). */
+  uTorchP: IUniform<Vector3>;
+  uTorchD: IUniform<Vector3>;
+  uTorch: IUniform<Vector2>;
+  /** Cords that hang in its way: x, z, lower end, metres that end has swung to the side. */
+  uCord: IUniform<Vector4[]>;
 }
 
 export function createSharedUniforms(): SharedUniforms {
@@ -56,6 +62,10 @@ export function createSharedUniforms(): SharedUniforms {
     uArc: { value: 0 },
     tPicture: { value: null },
     uThrow: { value: 0 },
+    uTorchP: { value: new Vector3() },
+    uTorchD: { value: new Vector3(0, 0, -1) },
+    uTorch: { value: new Vector2(0, 0.1) },
+    uCord: { value: [new Vector4(0, 0, 9, 0), new Vector4(0, 0, 9, 0)] },
   };
 }
 
@@ -108,6 +118,31 @@ vec3 throwAt(vec3 p, float lod, float spill) {
   return c * (t * t * uThrow * 4.0);
 }
 vec4 volumeAt(vec3 p) { return textureLod(tVolume, (p - VOL_MIN) / VOL_SIZE, 0.0); }
+
+uniform vec3 uTorchP;
+uniform vec3 uTorchD;
+uniform vec2 uTorch;
+uniform vec4 uCord[2];
+#define TORCH_C vec3(1.0, 0.945, 0.84)
+/* What a cord with an empty socket at its end leaves of the light, seen from the torch. */
+float pastCord(vec3 p, vec4 c) {
+  if (p.z > c.y) return 1.0;
+  float s = (c.y - uTorchP.z) / (p.z - uTorchP.z);
+  vec3 q = mix(uTorchP, p, s);
+  float k = (CEIL - q.y) / (CEIL - c.z), blur = 0.004 + 0.022 * (1.0 - s);
+  float r = k > 1.0 ? 0.024 * step(q.y, c.z) * step(c.z - 0.1, q.y) : 0.0085;
+  return smoothstep(r - blur, r + blur, abs(q.x - c.x - c.w * min(k * k, 1.0)) + (r > 0.0 ? 0.0 : 1.0));
+}
+/* An old torch: a hot middle, the ring where its reflector ends, a little spill. Irradiance, before the cosine. */
+float torchAt(vec3 p) {
+  if (uTorch.x <= 0.0) return 0.0;
+  vec3 d = p - uTorchP;
+  float along = dot(d, uTorchD);
+  if (along < 0.05) return 0.0;
+  float r = length(d - uTorchD * along) / (along * uTorch.y);
+  float w = exp(-r * r * 3.4) + 0.34 * smoothstep(1.06, 0.88, r) * (0.82 + 0.18 * cos(r * 17.0)) + 0.07 * exp(-r * 0.9);
+  return uTorch.x * w / dot(d, d) * pastCord(p, uCord[0]) * pastCord(p, uCord[1]);
+}
 #else
 float breachBeam(vec3 p) {
   float t = (CEIL - p.y) / -HOLE_DIR.y;
@@ -205,7 +240,11 @@ float tilt(vec3 n, vec3 g, vec3 l) {
 /* Light that belongs to no circuit: the travelling blade and the arc, or the film passing by. */
 vec3 loose(vec3 p, vec3 n) {
 #ifdef SCREENING
-  return throwAt(p, 2.0, 0.5) * max(dot(n, normalize(LENS - p)), 0.0);
+  vec3 e = throwAt(p, 2.0, 0.5) * max(dot(n, normalize(LENS - p)), 0.0);
+  float by = torchAt(p);
+  /* A light in the hand flattens everything it falls on. This one is held further out than an arm would reach. */
+  if (by > 0.0) e += TORCH_C * by * max(dot(n, normalize((uTorchP - p) * vec3(3.2, 3.2, 1.0))), 0.0);
+  return e;
 #else
   vec3 e = vec3(0.0);
   float sw = sweepAt(p);

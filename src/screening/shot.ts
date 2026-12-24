@@ -1,4 +1,4 @@
-import { clamp } from '../garage/core/random.ts';
+import { clamp, lerp } from '../garage/core/random.ts';
 import { setLine } from '../garage/ui/glyphs.ts';
 import { SCREEN } from '../garage/world/layout.ts';
 
@@ -24,11 +24,11 @@ export interface PaintedName {
 
 /** Where the camera stands and how it looks. */
 export interface View {
-  /** From the sheet, in metres. */
+  /** From what we are looking at, in metres. */
   distance: number;
   /** Tangent of half the vertical field of view. */
   tan: number;
-  /** Where the middle of the picture sits on the page, -1 bottom to 1 top. */
+  /** Where the middle of it sits on the page, -1 bottom to 1 top. */
   middle: number;
 }
 
@@ -52,8 +52,8 @@ export interface Shot {
 
 const TRACKING = 58;
 
-/** How far off the vertical middle the lens has to be shifted to put the picture there. */
-export const lensShift = (v: View, eye: number): number => (SCREEN.y - eye) / (v.distance * v.tan) - v.middle;
+/** How far off the vertical middle the lens has to be shifted to put whatever hangs at height y there. */
+export const lensShift = (v: View, eye: number, y: number = SCREEN.y): number => (y - eye) / (v.distance * v.tan) - v.middle;
 
 /** How far away the floor is that shows at this height on the page. */
 export const floorAt = (v: View, eye: number, y: number): number => -eye / (v.tan * (y + lensShift(v, eye)));
@@ -82,26 +82,36 @@ export function composeShot(width: number, height: number, names: readonly strin
 
   const cap = portrait ? clamp(width * 0.05, 17, 30) : clamp(9 + width * 0.0092, 17, 34);
   const out: PaintedName[] = [];
-  const rows = portrait ? [-0.52, -0.675, -0.83] : [-0.8, -0.8, -0.8];
-  const widest = Math.max(...names.map((n) => setLine(n, TRACKING).width));
+  const n = names.length;
+  // On a phone one under the other, clear of the picture above and of the home bar below.
+  const line = (i: number): number => (portrait ? lerp(-0.455, -0.86, i / Math.max(1, n - 1)) : -0.8);
+  const widths = names.map((t) => setLine(t, TRACKING).width);
+  // Side by side: every name as wide as it is, and the same air between them.
+  const air = 1.15 * cap;
+  const row = clamp(width * 0.88, 0, height * 2.05);
+  const total = widths.reduce((a, b) => a + b, 0);
+  const squeeze = Math.min(cap / 100, (row - air * (n - 1)) / total);
+  const gap = Math.min((row - total * squeeze) / (n - 1), cap * 7.5);
+  const span = total * squeeze + gap * (n - 1);
+  const middles = widths.map((w, i) => widths.slice(0, i).reduce((a, b) => a + b, 0) * squeeze + gap * i + (w * squeeze) / 2 - span / 2);
   names.forEach((text, i) => {
-    const y = rows[i]!;
+    const y = line(i);
     const mid = floorAt(rest, eye, y);
     // Metres across that one pixel covers at this depth.
     const pixel = (2 * mid * rest.tan * aspect) / width;
     const at = (h: number): number => SCREEN.z + d - floorAt(rest, eye, h);
-    const third = Math.min(2.35, width * 0.315 * pixel);
-    // Pixels per glyph unit: narrower than drawn if the longest name would not fit its bay.
-    const unit = portrait ? cap / 100 : Math.min(cap / 100, (third * 0.82) / pixel / widest);
-    const cx = portrait ? 0 : (i - 1) * third;
+    // Pixels per glyph unit: narrower than drawn if they would not all fit.
+    const unit = portrait ? cap / 100 : squeeze;
+    const cx = portrait ? 0 : middles[i]! * pixel;
+    const half = portrait ? width * 0.46 * pixel : ((widths[i]! * unit + gap) / 2) * pixel;
     // Generous to fingers: well over 44 px high.
     const reach = Math.max(cap * 1.55, 33) / height;
     // Rows on a tall page are close together: there the light has to stay in its lane.
-    const glow = portrait ? 0.077 : Math.max(0.13, (cap * 4.2) / height);
-    const pool = [cx - (portrait ? width * 0.46 * pixel : third / 2), cx + (portrait ? width * 0.46 * pixel : third / 2), at(y + glow), at(Math.max(-0.985, y - glow))] as const;
+    const glow = portrait ? 0.067 : Math.max(0.13, (cap * 4.2) / height);
+    const pool = [cx - half, cx + half, at(y + glow * (portrait && i === 0 ? 1.5 : 1)), at(Math.max(-0.985, y - glow))] as const;
     const bay = portrait
       ? ([-width * 0.44 * pixel, width * 0.44 * pixel, at(y + reach), at(y - reach)] as const)
-      : ([cx - third / 2, cx + third / 2, at(y + reach * 1.25), at(y - reach * 1.25)] as const);
+      : ([cx - half, cx + half, at(y + reach * 1.25), at(y - reach * 1.25)] as const);
     out.push({ text, x: (cx / pixel / width) * 2, y, ux: (unit / width) * 2, uy: (cap / 100 / height) * 2, bay, pool });
   });
   const x0 = Math.min(...out.map((n) => n.pool[0])) - 0.1;

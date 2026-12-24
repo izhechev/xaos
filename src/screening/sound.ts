@@ -16,7 +16,8 @@ export class ScreeningAudio extends Mixer {
   private claw: AudioBufferSourceNode | null = null;
   private running = false;
   private hover = 0;
-  private lit = [false, false, false];
+  private lit: boolean[] = [];
+  private veiled = false;
 
   constructor(ctx: BaseAudioContext, bank: SoundBank, out: AudioNode = ctx.destination) {
     super(ctx, bank, out);
@@ -91,6 +92,7 @@ export class ScreeningAudio extends Mixer {
   lean(when: number, amount: number): void {
     if (Math.abs(amount - this.hover) < 0.01) return;
     this.hover = amount;
+    if (this.veiled) return;
     this.claw?.playbackRate.setTargetAtTime(1 + 0.045 * amount, when, 0.18);
     this.behind.frequency.setTargetAtTime(3400 + 2600 * amount, when, 0.2);
   }
@@ -98,11 +100,32 @@ export class ScreeningAudio extends Mixer {
   /** A torch clicks on over one of the names. */
   point(when: number, bays: readonly boolean[]): void {
     bays.forEach((on, i) => {
-      if (on === this.lit[i]) return;
+      if (on === (this.lit[i] ?? false)) return;
       this.lit[i] = on;
-      this.play(this.bank.ticks[i % this.bank.ticks.length]!, when, this.master, { gain: on ? 0.15 : 0.05, pan: (i - 1) * 0.55, rate: on ? 1.15 : 0.95, wet: on ? 0.2 : 0.06 });
+      this.play(this.bank.ticks[i % this.bank.ticks.length]!, when, this.master, { gain: on ? 0.15 : 0.05, pan: (i - (bays.length - 1) / 2) * 0.4, rate: on ? 1.15 : 0.95, wet: on ? 0.2 : 0.06 });
     });
     this.torch.gain.setTargetAtTime(bays.some(Boolean) ? 0.022 : 0, when, 0.05);
+  }
+
+  /** Through the cloth. Behind it the projector is somewhere else, and duller. */
+  pass(when: number, behind: boolean, calm: boolean): void {
+    this.veiled = behind;
+    this.behind.frequency.setTargetAtTime(behind ? 620 : 3400, when, 0.12);
+    this.motor.gain.setTargetAtTime(this.running ? (behind ? 0.12 : 0.17) : 0, when, 0.2);
+    if (calm) return;
+    // Heavy cotton over the ears.
+    this.play(this.bank.inhale, when, this.master, { gain: 0.05, rate: 2.6, wet: 0.2, offset: 0.4 });
+    this.play(this.bank.ticks[2]!, when, this.master, { gain: 0.05, rate: 0.4, wet: 0.5 });
+  }
+
+  /** The switch of the torch in the visitor's hand. */
+  torchSwitch(when: number, on: boolean): void {
+    this.play(this.bank.ticks[on ? 1 : 3]!, when, this.master, { gain: on ? 0.2 : 0.09, pan: 0.25, rate: on ? 1.45 : 1.2, wet: 0.35 });
+  }
+
+  /** The light finds another line of the list. */
+  row(when: number, i: number, of: number): void {
+    this.play(this.bank.ticks[i % this.bank.ticks.length]!, when, this.master, { gain: 0.055, pan: -0.25, rate: 1.5 - (0.5 * i) / of, wet: 0.3 });
   }
 
   drop(when: number, x: number, force: number): void {

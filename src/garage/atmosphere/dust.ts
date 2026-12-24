@@ -97,7 +97,7 @@ void main() {
 #ifdef SCREENING
   /* Every mote that drifts through the film carries the colour of the spot it is hiding. */
   vec3 c = g.x * uGroup[0] + g.y * uGroup[1] + g.z * uGroup[2] + g.w * uGroup[3];
-  c += throwAt(p, 0.0, 0.0) * 0.30;
+  c += throwAt(p, 0.0, 0.0) * 0.30 + TORCH_C * torchAt(p) * 0.02;
 #else
   vec3 l0 = normalize(0.5 * (uTubeA[0].xyz + uTubeB[0].xyz) - p);
   g.x *= 1.0 + 5.0 * pow(max(dot(dir, l0), 0.0), 6.0);

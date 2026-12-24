@@ -13,12 +13,13 @@ export function createPlain(container: HTMLElement, o: Omit<ScreeningOptions, 's
   let strike!: () => void;
   const ready = new Promise<void>((ok) => (strike = ok));
 
-  const stop = (): void => {
-    if (!player) return;
+  const stop = (): boolean => {
+    if (!player) return false;
     player.dispose();
     player = null;
     stage = 'waiting';
     panel.element.toggleAttribute('data-playing', false);
+    return true;
   };
   const play = (): boolean => {
     if (stage !== 'waiting' || !canEmbed()) return false;
@@ -42,7 +43,7 @@ export function createPlain(container: HTMLElement, o: Omit<ScreeningOptions, 's
     player.size(w, h);
     player.cover({ x, y, w, h });
   };
-  const panel = new Panel(root, o.links, play);
+  const panel = new Panel(root, o.links, play, () => undefined);
   panel.element.classList.add('plain');
   const abort = new AbortController();
   addEventListener('resize', fit, { signal: abort.signal });
@@ -63,6 +64,7 @@ export function createPlain(container: HTMLElement, o: Omit<ScreeningOptions, 's
     },
     play,
     stop,
+    go: () => false,
     dispose: () => {
       abort.abort();
       player?.dispose();

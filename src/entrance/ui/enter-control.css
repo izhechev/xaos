@@ -15,6 +15,11 @@
   touch-action: pan-y pinch-zoom;
 }
 
+/* Further in, one finger holds the torch and turns the page. Two still zoom. */
+.xaos[data-inside] :is(canvas, a) {
+  touch-action: pinch-zoom;
+}
+
 .xaos-enter {
   --reach: 0;
   position: absolute;

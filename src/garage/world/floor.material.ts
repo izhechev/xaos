@@ -1,4 +1,4 @@
-import { Vector2, Vector3, Vector4 } from 'three';
+import { Vector2, Vector4 } from 'three';
 import type { RawShaderMaterial } from 'three';
 import { rawMaterial } from '../core/gpu.ts';
 import type { Uniforms } from '../core/gpu.ts';
@@ -24,12 +24,12 @@ export const floorUniforms = {
 
 /** What is painted in front of the sheet. */
 export const nameUniforms = {
-  /** r paint, g which bay in thirds, b pool of light over the bay, which is also where the floor stays dry */
+  /** r paint, g which bay in steps of a fifth, b pool of light over the bay, which is also where the floor stays dry */
   tNames: { value: null as unknown },
   /** x0, z0, 1 / width, 1 / depth */
   uNames: { value: new Vector4(0, 0, 1, 1) },
   /** Light over each bay, 0..1. */
-  uBay: { value: new Vector3() },
+  uBay: { value: new Vector4(0, 0, 0, 0) },
   /** Light that comes back out of the glass beads in the paint. */
   uBeads: { value: 0 },
 };
@@ -59,7 +59,7 @@ uniform mat4 viewMatrix;
 #ifdef SCREENING
 uniform sampler2D tNames;
 uniform vec4 uNames;
-uniform vec3 uBay;
+uniform vec4 uBay;
 uniform float uBeads;
 #define FLOOR_MAP ${mapGlsl(FLOOR_MAP.SCREEN)}
 #else
@@ -77,6 +77,8 @@ float waterLevel(vec2 xz, float dry, out float damp) {
 #ifdef SCREENING
   /* Closer to the sheet than two metres the water would only show the gap under it. */
   float pool = smoothstep(6.0, 2.4, abs(xz.x)) * smoothstep(1.0, 2.1, xz.y - SCREEN_C.z) * 0.9;
+  /* Behind it everything runs towards the end wall. */
+  pool += smoothstep(8.5, 4.0, abs(xz.x + 0.6)) * smoothstep(-2.0, -5.5, xz.y - SCREEN_C.z) * 0.95;
 #else
   vec2 q = (xz - vec2(0.0, 5.8)) * vec2(0.125, 0.15);
   float pool = exp(-dot(q, q) * 1.3);
@@ -197,7 +199,7 @@ void main() {
   vec3 extra = refl * F + loose(vP, Nm) * col / PI;
 #ifdef SCREENING
   /* Somebody holds a torch over a bay: the slab takes some of it, the beads in the paint send it straight back. */
-  int bay = int(names.g * 3.0 + 0.5) - 1;
+  int bay = int(names.g * 5.0 + 0.5) - 1;
   float lit = bay >= 0 ? uBay[bay] : 0.0;
   const vec3 TORCH = vec3(0.98, 1.0, 0.93);
   extra += TORCH * names.b * lit * (col * 0.42 + 0.10 * glint(Nm, V, normalize(vec3(0.15, 1.0, 0.35)), max(rough, 0.18)));

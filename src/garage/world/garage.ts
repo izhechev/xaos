@@ -62,6 +62,20 @@ export function ahead(g: BufferGeometry, z: number): BufferGeometry {
   return o;
 }
 
+/** The same mesh with a hole in it: triangles go if all their corners are in the box. */
+export function without(g: BufferGeometry, min: readonly [number, number, number], max: readonly [number, number, number]): BufferGeometry {
+  const p = g.getAttribute('position');
+  const index = g.getIndex()!;
+  const keep: number[] = [];
+  const gone = (i: number): boolean => p.getX(i) > min[0] && p.getX(i) < max[0] && p.getY(i) > min[1] && p.getY(i) < max[1] && p.getZ(i) > min[2] && p.getZ(i) < max[2];
+  for (let i = 0; i < index.count; i += 3) {
+    const t = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    if (!t.every(gone)) keep.push(...t);
+  }
+  g.setIndex(keep);
+  return g;
+}
+
 export interface GarageOptions {
   rig?: Rig;
   /** Tyre marks, oil and bay lines, if not the ones under the sculpture. */

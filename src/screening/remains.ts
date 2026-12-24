@@ -42,13 +42,13 @@ uniform vec4 uBulbP[4];
 uniform vec4 uBulbN[4];
 /* The picture, mirrored in something whose reflections are spread by so many radians. */
 vec3 filmSeen(vec3 p, vec3 r, float spread) {
-  if (r.z > -0.002) return vec3(0.0);
-  float t = (SCREEN_C.z - p.z) / r.z;
+  float t = (SCREEN_C.z - p.z) / (abs(r.z) < 0.002 ? 0.002 : r.z);
+  if (t <= 0.0) return vec3(0.0);
   vec2 q = ((p + r * t).xy - SCREEN_C.xy) / SCREEN_H;
   vec2 e = 0.012 + t * spread / SCREEN_H;
   vec2 w = smoothstep(1.0 + e, 1.0 - e, abs(q));
   float lod = clamp(log2(max(t * spread * 40.0, 1.0)), 0.0, 7.0);
-  return textureLod(tPicture, clamp(q * 0.5 + 0.5, 0.0, 1.0), lod).rgb * w.x * w.y * uThrow;
+  return textureLod(tPicture, clamp(q * 0.5 + 0.5, 0.0, 1.0), lod).rgb * w.x * w.y * uThrow * (p.z < SCREEN_C.z ? THROUGH : 1.0);
 }
 vec3 seen(vec3 p, vec3 r, float spread) {
   vec3 c = filmSeen(p, r, spread);
@@ -62,6 +62,14 @@ vec3 seen(vec3 p, vec3 r, float spread) {
     vec3 l = uBulbP[i].xyz - p;
     float t = dot(l, r), w = 0.07 + max(t, 0.0) * spread;
     if (t > 0.0) c += uGroup[2] * uBulbN[i].w * 2.2 * exp(-dot(l - r * t, l - r * t) / (w * w)) * sq(0.07 / w);
+  }
+  /* The torch, straight back into the eye. */
+  float by = torchAt(p);
+  if (by > 0.0) {
+    vec3 l = uTorchP - p;
+    float t = dot(l, r), w = 0.10 + max(t, 0.0) * (spread + 0.05);
+    if (t > 0.0) c += TORCH_C * by * dot(l, l) * 0.9 * exp(-dot(l - r * t, l - r * t) / (w * w)) * sq(0.10 / w);
+    c += TORCH_C * by * 0.02;
   }
   return c;
 }
@@ -168,8 +176,8 @@ const readable = (n: PaintedName, s: Shot): number => {
   return (line / 2) * (SCREEN.z + s.rest.distance - mid) * s.rest.tan * s.aspect + 0.12;
 };
 
-/** Strews the fragments over the floor of this shot, clear of the names and of the picture. */
-export function strew(s: ShardData, shot: Shot, count: number): Remains {
+/** Strews the fragments over the floor of this shot, clear of the names and of the picture. A few got as far as the end wall. */
+export function strew(s: ShardData, shot: Shot, count: number, far: number): Remains {
   const r = mulberry32(1983);
   const all = piecesOf(s).filter((p) => p.radius > 0.05 && p.v.length > 30);
   all.sort((a, b) => b.radius - a.radius);
@@ -183,6 +191,8 @@ export function strew(s: ShardData, shot: Shot, count: number): Remains {
   const clear = (x: number, z: number, R: number): boolean => {
     // Nothing on the names, and nothing standing between them and whoever reads them.
     for (const n of shot.names) if (Math.abs(x - (n.bay[0] + n.bay[1]) / 2) < readable(n, shot) + R && z > n.bay[2] - R * 0.5) return false;
+    // Side by side they are one line, and the line stays clean.
+    if (!shot.portrait && z > shot.names[0]!.bay[2] - R * 0.5 && x > shot.names[0]!.bay[0] && x < shot.names[shot.names.length - 1]!.bay[1]) return false;
     for (const c of G.cols) if (Math.abs(x - c) < G.pillar.x + R && Math.abs(z - (G.row0 + G.rowStep)) < G.pillar.z + R) return false;
     return placed.every((q) => Math.hypot(q.x - x, q.z - z) > (q.r + R) * 0.85);
   };
@@ -191,14 +201,21 @@ export function strew(s: ShardData, shot: Shot, count: number): Remains {
   const yaw = new Quaternion();
   const up = new Vector3(0, 1, 0);
   const p = new Vector3();
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < count + far; i++) {
+    const beyond = i >= count;
     // Mostly from the big end of the pile.
-    const piece = all[Math.floor(all.length * Math.pow(i / count, 1.25))];
+    const piece = beyond ? all[Math.floor(all.length * (0.12 + 0.5 * ((i - count) / far)))] : all[Math.floor(all.length * Math.pow(i / count, 1.25))];
     if (!piece) break;
     let x = 0;
     let z = 0;
     let ok = false;
     for (let k = 0; k < 60 && !ok; k++) {
+      if (beyond) {
+        x = range(r, -5.4, 5.4);
+        z = G.zMin + piece.radius + 0.15 + 2.6 * Math.pow(r(), 1.6);
+        ok = placed.every((q) => Math.hypot(q.x - x, q.z - z) > (q.r + piece.radius) * 0.85);
+        continue;
+      }
       // Thick in the middle of the way, thin towards the pillars. The large ones never right in front of the lens.
       x = (r() + r() + r() - 1.5) * 0.92 * wide;
       z = lerp(SCREEN.z + 0.55, eye - (piece.radius > 0.16 ? 4.4 : 2.6), Math.pow(r(), 1.15));
@@ -225,7 +242,7 @@ export function strew(s: ShardData, shot: Shot, count: number): Remains {
       face.push(s.face[v * 3]!, s.face[v * 3 + 1]!, s.face[v * 3 + 2]!);
       turn.push(q.x, q.y, q.z, q.w);
     }
-    footprints.push([x, z, piece.radius * 1.35, 0.8]);
+    if (!beyond) footprints.push([x, z, piece.radius * 1.35, 0.8]);
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(Float32Array.from(pos), 3));

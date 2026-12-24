@@ -10,7 +10,7 @@ import type { Shot } from './shot.ts';
 
 /** What is on the floor in front of the sheet. Painted again whenever the page changes shape. */
 export interface Ground {
-  /** r paint, g which bay in thirds, b the pool of light over it. */
+  /** r paint, g which bay in steps of a fifth, b the pool of light over it. */
   names: CanvasTexture;
   /** r bay lines, g rubber and oil, b shade under things. */
   marks: CanvasTexture;
@@ -52,7 +52,7 @@ function paintNames(s: Shot, size: number, anisotropy: number): CanvasTexture {
     const [a, b, e, f] = n.pool;
     g.setTransform(kx, 0, 0, kz, -x0 * kx, -z0 * kz);
     // Which bay is it? Read where the pool of light is not zero, so soft edges do not matter.
-    g.fillStyle = `rgb(0,${(i + 1) * 85},0)`;
+    g.fillStyle = `rgb(0,${(i + 1) * 51},0)`;
     g.fillRect(a, e, b - a, f - e);
     // The pool of a torch: centred on the letters, which are nearer to its far edge than to its near one.
     const mid = onFloor(s, s.rest, 0, n.y)[1];
@@ -118,7 +118,7 @@ function paintMarks(s: Shot, footprints: readonly Footprint[], size: number, ani
   g.lineWidth = 0.085;
   g.lineCap = 'butt';
   const bays = s.names.map((n) => n.bay);
-  const edges = s.portrait ? [-1.62, 1.62] : [bays[0]![0], bays[1]![0], bays[2]![0], bays[2]![1]];
+  const edges = s.portrait ? [-1.62, 1.62] : [...bays.map((b) => b[0]), bays[bays.length - 1]![1]];
   for (const x of edges) {
     g.beginPath();
     g.moveTo(x, SCREEN.z + 1.35);

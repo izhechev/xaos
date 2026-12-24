@@ -1,0 +1,42 @@
+.xaos-album {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.xaos-album[data-live] {
+  visibility: visible;
+}
+
+.xaos-album ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.xaos-album a {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  color: rgb(222 230 224);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The torch jumps to what has the focus. This is for eyes that miss it. */
+.xaos-album a:focus {
+  outline: none;
+}
+
+.xaos-album a:focus-visible::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  bottom: 3px;
+  width: min(calc(100% - 28px), 220px);
+  height: 1px;
+  background: currentColor;
+}

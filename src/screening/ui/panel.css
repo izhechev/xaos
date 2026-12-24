@@ -14,8 +14,8 @@
   left: 0;
   top: 0;
   display: block;
+  -webkit-tap-highlight-color: transparent;
   color: rgb(222 230 224);
-  touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: default;

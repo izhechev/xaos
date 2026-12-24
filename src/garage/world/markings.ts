@@ -439,7 +439,8 @@ export function buildMarkings(charts: Chart[], footprints: Footprint[], lm: numb
   // Opacity 2: fresh paint.
   place(beam(1), 'name', bx(0.02), 4.68, 1.66, WHITE, 2);
   place(wall(2), 'noway', 9.4, 2.2, 5.2, RED, 0.6);
-  place(wall(2), 'chaos', 26.4, 2.3, 4.4, BLACK, 0.7);
+  // Whoever wrote this was here before the list was.
+  place(wall(2), 'chaos', bx(3.75), 1.45, 2.6, RED, 0.95);
   return { atlas: texture(c, anisotropy), geometry, night: b.build(), floor: paintFloor(footprints, size, anisotropy) };
 }
 

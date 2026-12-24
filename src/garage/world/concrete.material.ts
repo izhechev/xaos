@@ -170,7 +170,10 @@ void main() {
     vec4 g = vec4(glint(Nm, V, l0, rough), 0.0, glint(Nm, V, l2, rough), glint(Nm, V, l3, rough));
     extra += mixGroups(e * g) * mix(0.35, 1.0, wet);
     extra += loose(vP, Nm) * col / PI;
-#ifndef SCREENING
+#ifdef SCREENING
+    float by = torchAt(vP);
+    if (by > 0.0) extra += TORCH_C * by * glint(Nm, V, normalize(uTorchP - vP), max(rough, 0.3));
+#else
     float sw = sweepAt(vP);
     if (sw > 0.0) extra += vec3(0.92, 0.97, 1.0) * sw * glint(Nm, V, normalize(uSweepPos - vP), rough);
 #endif

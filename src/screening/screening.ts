@@ -1,5 +1,9 @@
 import { BufferGeometry, Data3DTexture, DataTexture, PerspectiveCamera, Scene, Vector2, Vector4 } from 'three';
 import type { Material, Mesh, Vector3 } from 'three';
+import { Album } from '../album/album.ts';
+import { CORDS, swing } from '../album/clutter.ts';
+import { WALL } from '../album/page.ts';
+import { TRACKS } from '../album/tracks.ts';
 import type { EntranceAudio } from '../entrance/audio/engine.ts';
 import type { House } from '../entrance/entrance.ts';
 import { Dust } from '../garage/atmosphere/dust.ts';
@@ -15,7 +19,7 @@ import type { Rng } from '../garage/core/random.ts';
 import { createSharedUniforms } from '../garage/glsl/lit.ts';
 import { defaultGrade, Pipeline } from '../garage/post/pipeline.ts';
 import { floorUniforms, nameUniforms, RIPPLES } from '../garage/world/floor.material.ts';
-import { ahead, Garage } from '../garage/world/garage.ts';
+import { ahead, Garage, without } from '../garage/world/garage.ts';
 import { SCREEN } from '../garage/world/layout.ts';
 import { createEmitterMaterial, createPropMaterial, propUniforms } from '../garage/world/props.material.ts';
 import { under } from '../garage/world/lights.glsl.ts';
@@ -25,6 +29,8 @@ import { buildFittings } from './fittings.ts';
 import { paintGround } from './ground.ts';
 import type { Ground } from './ground.ts';
 import type { Links } from './links.ts';
+import { Passage, towards } from './passage.ts';
+import type { Room } from './passage.ts';
 import { Picture, SHOULDER } from './picture.ts';
 import { canEmbed, Player } from './player.ts';
 import type { Playing } from './player.ts';
@@ -32,13 +38,17 @@ import { createRemainsMaterials, strew } from './remains.ts';
 import { Sheet } from './sheet.ts';
 import { ScreeningAudio } from './sound.ts';
 import { composeShot } from './shot.ts';
+import { watchSteps } from './steps.ts';
 import type { Shot, View } from './shot.ts';
 import { DUSK, MOTOR, strike } from './timeline.ts';
 import { Panel, PLACES } from './ui/panel.ts';
 import type { Rect } from './ui/panel.ts';
 
-/** dark: getting ready. striking: the lamp catches. waiting: the film runs, out of focus. watching: the video plays. */
-export type Stage = 'dark' | 'striking' | 'waiting' | 'watching';
+/**
+ * dark: getting ready. striking: the lamp catches. waiting: the film runs, out of focus.
+ * watching: the video plays. crossing: on the way through the sheet. reading: at the wall behind it.
+ */
+export type Stage = 'dark' | 'striking' | 'waiting' | 'watching' | 'crossing' | 'reading';
 
 export interface ScreeningOptions {
   links: Links;
@@ -50,6 +60,8 @@ export interface ScreeningOptions {
   seed?: number;
   /** false: nothing runs by itself, call step(). For recording and tests. */
   autoplay?: boolean;
+  /** The visitor is on the way to the other room. */
+  onRoom?: (room: Room) => void;
 }
 
 export interface Arrival {
@@ -57,6 +69,8 @@ export interface Arrival {
   speakers: Speakers;
   /** The house as it is now: the fragments may have been forged again since this was prepared. */
   house: House | null;
+  /** Where to start: in front of the sheet unless told otherwise. */
+  room?: Room;
 }
 
 const LAMP_RED = [1.0, 0.018, 0.028] as const;
@@ -68,8 +82,12 @@ const GATE = [0.92 * 0.34, 0.8 * 0.34, 0.6 * 0.34] as const;
 const FALLOFF = 0.95;
 /** The garage gets more of the light than it is owed: next to a bright picture it would sink into black. */
 const ROOM = 3.8;
+/** At the wall there is only what comes through the cloth, and eyes that have had time. */
+const BACKLIGHT = 12;
 /** Nobody can see what is behind the camera. */
 const BEHIND = -23.5;
+/** A lamp of the old circuit, on the end wall. It would hang in the middle of the list. */
+const OLD_LAMP = [[1.7, 2.6, -49.1], [2.5, 5.1, -48.3]] as const;
 
 const between = (a: View, b: View, k: number): View => {
   // The size of the picture changes evenly, whatever the lens has to do for it.
@@ -104,6 +122,8 @@ export class Screening {
   private readonly grade = defaultGrade();
   private readonly vanishing = new Vector2(0.5, 0.5);
   private readonly panel: Panel;
+  private readonly album: Album;
+  private readonly passage: Passage;
   private pointer: Pointer | null = null;
   private readonly abort = new AbortController();
   private ground: Ground | null = null;
@@ -131,9 +151,9 @@ export class Screening {
   private close = 0;
   private drift = 1;
   private hover = 0;
-  private readonly over = [0, 0, 0];
+  private readonly over = PLACES.map(() => 0);
   /** What the sound was told last. */
-  private readonly heard = { hover: 0, names: [false, false, false] };
+  private readonly heard = { hover: 0, names: PLACES.map(() => false) };
   private readonly light = [
     [0, 0, 0],
     [0, 0, 0],
@@ -155,6 +175,7 @@ export class Screening {
   constructor(private house: House, private readonly o: ScreeningOptions) {
     const { renderer: r, quality: q, textures, set, metal, charts, root } = house;
     this.calm = o.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.passage = new Passage(this.calm);
     this.rnd = mulberry32(o.seed ?? Math.floor(Math.random() * 2 ** 31));
     this.ready = new Promise((ok) => (this.strikeNow = ok));
     const { shared } = this;
@@ -167,7 +188,7 @@ export class Screening {
 
     const wind = { uWind: propUniforms.uWind };
     this.sheet = new Sheet(shared, 'PLAY PARI', wind);
-    this.cut = [ahead(set.shell, BEHIND), ahead(set.floor, BEHIND), ahead(set.props, BEHIND), ahead(set.emitters, BEHIND)];
+    this.cut = [ahead(set.shell, BEHIND), ahead(set.floor, BEHIND), without(ahead(set.props, BEHIND), ...OLD_LAMP), without(ahead(set.emitters, BEHIND), ...OLD_LAMP)];
     const [shell, floor, props, emitters] = this.cut as [BufferGeometry, BufferGeometry, BufferGeometry, BufferGeometry];
     this.garage = new Garage(shared, textures, { ...set, shell, floor, props, emitters, decals: set.nightDecals }, { rig: 'SCREEN', floor: this.names });
     const extra = buildFittings();
@@ -177,6 +198,10 @@ export class Screening {
     this.garage.add(extra.emitters, pair((v) => under('SCREEN', createEmitterMaterial(shared, v))), 0);
     this.garage.add(this.sheet.geometry, this.sheet.materials, 0);
     this.remains = this.garage.add(new BufferGeometry(), createRemainsMaterials(shared, metal), 0);
+    this.panel = new Panel(root, o.links, () => this.play(), (byKey) => this.go('album', byKey));
+    this.album = new Album(house, shared, this.garage, root, (byKey) => this.go('film', byKey), (what, row) =>
+      this.sound((a, when) => (what === 'row' ? a.row(when, row, TRACKS.length) : a.torchSwitch(when, what === 'on'))),
+    );
     this.dust = new Dust(shared, metal, wind, Math.round(q.dust * 0.6), 'SCREEN');
     this.scene.add(this.garage.root, this.dust.mesh);
     this.pipeline = new Pipeline(r, shared, metal, textures.noise, q, 'SCREEN');
@@ -185,7 +210,6 @@ export class Screening {
     this.uncompiled = [...this.baker.materials, ...this.draws.map((d) => d.material), ...this.pipeline.materials, ...this.picture.materials];
     void this.trickle();
 
-    this.panel = new Panel(root, o.links, () => this.play());
     void Film.load(o.strip).then(
       (f) => (this.film = f),
       () => undefined,
@@ -219,8 +243,13 @@ export class Screening {
     const { signal } = this.abort;
     addEventListener('resize', () => this.resize(true), { signal });
     document.addEventListener('visibilitychange', () => this.visibility(), { signal });
-    addEventListener('keydown', (e) => e.key === 'Escape' && this.stop(), { signal });
+    addEventListener('keydown', (e) => e.key === 'Escape' && (this.stop() || this.go('film', true)), { signal });
+    watchSteps((to, byKey) => {
+      if (to > 0 && this.stage === 'waiting') this.go('album', byKey);
+      if (to < 0 && this.stage === 'reading') this.go('film', byKey);
+    }, signal);
     for (const n of ['pointerdown', 'keydown', 'touchend'] as const) addEventListener(n, () => this.o.autoplay !== false && arrival.speakers.wake(), { signal, passive: true });
+    root.toggleAttribute('data-inside', true);
     r.domElement.addEventListener(
       'webglcontextlost',
       (e) => {
@@ -240,6 +269,7 @@ export class Screening {
     );
     startCompiling(r, this.uncompiled.splice(0));
     arrival.speakers.ready((ctx, bank) => this.listen(ctx, bank));
+    if (arrival.room === 'album') this.passage.jump('album');
     this.resize(false);
     this.lay();
     void this.build();
@@ -257,6 +287,7 @@ export class Screening {
     a.settle(now);
     if (this.stage === 'watching') a.hush(now, 0.05);
     else if (this.motor) a.start(now);
+    if (this.passage.behind) a.pass(now, true, true);
     // The door has been ringing out all this time. Let it, then pull its plug.
     const last = this.arrival?.audio;
     if (!last) return;
@@ -291,7 +322,7 @@ export class Screening {
   /** Paints the floor and strews the fragments for the shape the page has now. */
   private lay(): void {
     const { quality: q, shards } = this.house;
-    const { geometry, footprints } = strew(shards, this.shot, q.tier === 'high' ? 90 : q.tier === 'medium' ? 64 : 40);
+    const { geometry, footprints } = strew(shards, this.shot, q.tier === 'high' ? 90 : q.tier === 'medium' ? 64 : 40, q.tier === 'low' ? 9 : 16);
     this.remains.geometry.dispose();
     this.remains.geometry = geometry;
     this.ground?.dispose();
@@ -300,6 +331,7 @@ export class Screening {
     const [x, z, w, d] = this.shot.region;
     (this.names['uNames']!.value as Vector4).set(x, z, 1 / w, 1 / d);
     this.garage.setFloorMap(this.ground.marks);
+    this.album.lay();
   }
 
   /* -------------------------------------------------------------- running */
@@ -314,7 +346,7 @@ export class Screening {
     if (watching && document.fullscreenElement) return;
     this.due += ms;
     if (watching && this.due < 28) return;
-    if (this.stage === 'waiting' && this.house.governor.sample(ms)) this.resize(false);
+    if ((this.stage === 'waiting' || this.stage === 'reading') && this.house.governor.sample(ms)) this.resize(false);
     this.step(Math.min(this.due, 100) / 1000);
     this.due = 0;
   };
@@ -356,7 +388,16 @@ export class Screening {
       this.struck += dt;
     }
     const s = this.struck > 0 || this.stage !== 'dark' ? strike(this.struck, calm) : null;
-    if (this.stage === 'striking' && s && s.title > 0.4) this.stage = 'waiting';
+    const { passage } = this;
+    if (this.stage === 'striking' && s && s.title > 0.4) this.stage = 'crossing';
+    if (passage.update(this.stage === 'crossing' ? dt : 0)) {
+      this.tripod.cut();
+      this.sound((a, when) => a.pass(when, passage.behind, calm));
+      // Out of the dark and into the light of the projector: the eye is quicker than the camera here.
+      if (!passage.behind) this.iris = Math.min(this.iris, 0.9);
+    }
+    if (this.stage === 'crossing' && !passage.moving) this.arrive();
+    const { behind } = passage;
     const watching = this.stage === 'watching';
     const running = watching && this.player?.state === 'playing';
 
@@ -372,7 +413,7 @@ export class Screening {
     if (!watching) {
       const { hover } = this;
       const pointed = [...attention.names];
-      if (Math.abs(hover - this.heard.hover) > 0.05 || (hover < 0.01 && this.heard.hover > 0)) this.sound((a, when) => a.lean(when, (this.heard.hover = hover)));
+      if (!behind && Math.abs(hover - this.heard.hover) > 0.05 || (hover < 0.01 && this.heard.hover > 0)) this.sound((a, when) => a.lean(when, (this.heard.hover = hover)));
       if (pointed.some((on, i) => on !== this.heard.names[i])) {
         this.heard.names = pointed;
         this.sound((a, when) => a.point(when, pointed));
@@ -398,7 +439,7 @@ export class Screening {
     this.gain = follow(this.gain, watching ? 1 : lift, dt, watching ? { up: 0.5, down: 0.5 } : { up: 1.8, down: 0.14 });
     const lamp = (s?.lamp ?? 0) * (1 + 0.06 * this.hover);
     // With a video to look at, the garage steps back.
-    const room = ROOM * lerp(1, 0.62, this.close);
+    const room = behind ? BACKLIGHT : ROOM * lerp(1, 0.62, this.close);
     let mean = 0;
     this.light.forEach((v, i) => {
       for (let c = 0; c < 3; c++) {
@@ -413,7 +454,8 @@ export class Screening {
     const red = smoothstep(0, DUSK * 0.9, this.dusk) * (0.9 + 0.1 * noise1(clock * 0.5, 43));
     shared.uGroup.value[2]!.set(...LAMP_RED).multiplyScalar(red);
     /* Eyes get used to the dark, and back. */
-    const wide = clamp(Math.pow(0.13 / (mean * lamp + 0.012), 0.45), watching ? 0.5 : 0.75, 2.1);
+    const near = smoothstep(0.1, 1, passage.near);
+    const wide = behind ? lerp(1.9, 0.6, near) : lerp(clamp(Math.pow(0.13 / (mean * lamp + 0.012), 0.45), watching ? 0.5 : 0.75, 2.1), 0.6, near);
     this.iris = this.stage === 'dark' ? 1.7 : follow(this.iris, wide, dt, { up: 1.6, down: watching ? 0.7 : 0.3 });
 
     /* The sheet. */
@@ -433,12 +475,13 @@ export class Screening {
     /* Air and water. */
     propUniforms.uWind.value = (calm ? 0.25 : 1) * (0.7 + 0.4 * noise1(t * 0.05, 14)) * (1 - 0.8 * this.close);
     shared.uFog.value = 0.010;
+    CORDS.forEach(([x, z, end], i) => shared.uCord.value[i]!.set(x, z, end, swing(i, t + 90, propUniforms.uWind.value)));
     shared.uTime.value = t + 90;
     this.dust.uniforms['uGlow']!.value = 0;
     if (this.stage !== 'dark' && !calm && clock > this.nextDrop) {
       const x = range(this.rnd, -2.6, 2.6);
       const force = this.rnd();
-      this.ripple(x, range(this.rnd, SCREEN.z + 2.2, SCREEN.z + 4.6), 0.35 + 0.4 * force);
+      this.ripple(x, behind ? range(this.rnd, WALL.z + 0.6, WALL.z + 3.4) : range(this.rnd, SCREEN.z + 2.2, SCREEN.z + 4.6), 0.35 + 0.4 * force);
       if (!watching) this.sound((a, when) => a.drop(when, x, force));
       this.nextDrop = clock + range(this.rnd, 3, 9);
     }
@@ -448,16 +491,23 @@ export class Screening {
     /* Camera. */
     this.pointer?.update(dt, matchMedia('(pointer: coarse)').matches);
     this.drift = follow(this.drift, watching || calm ? 0 : 1, dt, { up: 1.5, down: 0.9 });
-    const { shot } = this;
+    const { shot, album } = this;
     const k = this.close;
-    const view = k > 0 ? between(shot.rest, shot.play, k * k * (3 - 2 * k)) : between(shot.start, shot.rest, s?.walk ?? 0);
-    this.tripod.place(shot, view, { time: t, drift: this.drift, px: (this.pointer?.x ?? 0) * this.drift, py: (this.pointer?.y ?? 0) * this.drift });
+    const front = k > 0 ? between(shot.rest, shot.play, k * k * (3 - 2 * k)) : between(shot.start, shot.rest, s?.walk ?? 0);
+    const view = behind ? album.view(1 - passage.near) : towards(front, shot.eye, passage.near);
+    // Close to something, every step to the side counts double: hold still there.
+    const loosely = this.drift * (1 - near);
+    const lean = shot.portrait ? 0.3 : 0.55;
+    const hold = { time: t, drift: loosely, px: (this.pointer?.x ?? 0) * lean * loosely, py: (this.pointer?.y ?? 0) * 0.2 * loosely };
+    if (behind) this.tripod.place(album.shot, album.shot.centre, view, hold);
+    else this.tripod.place(shot, SCREEN, view, hold);
+    album.update(dt, { t, inside: behind && this.stage !== 'dark' && this.struck > 0.9, still: this.stage === 'reading', calm, iris: this.iris, camera: this.camera });
     (this.dust.uniforms['uCamVel']!.value as Vector3).copy(this.tripod.velocity).multiplyScalar(dt > 0 ? Math.min(1, 0.011 / dt) : 0);
     this.dust.uniforms['uFocus']!.value = view.distance;
 
     /* Print. */
     grade.exposure = 3.5 * this.iris;
-    grade.fade = this.stage === 'dark' ? smoothstep(0, 0.4, this.dusk) : 1;
+    grade.fade = (this.stage === 'dark' ? smoothstep(0, 0.4, this.dusk) : 1) * passage.light;
     grade.barrel = 0;
     grade.vignette = 0.6;
     grade.contrast = 0.62;
@@ -522,6 +572,7 @@ export class Screening {
     });
     this.player?.cover(picture);
     this.leaving?.cover(picture);
+    if (this.passage.behind) this.album.overlay(this.tripod, this.house.root.clientWidth, this.house.root.clientHeight);
   }
 
   /** As large as the picture will be once the lens has come in. */
@@ -554,10 +605,41 @@ export class Screening {
     if (state === 'ended') this.stop();
   }
 
-  /** The video is over, or enough. The projector takes over again where it had stopped. */
-  stop(): void {
+  /** Through the sheet to the album, or back to the film. False if we are there already. */
+  go(room: Room, byKey = false): boolean {
+    const { passage } = this;
+    if (this.disposed || passage.bound === room) return false;
+    if (this.stage === 'dark' || this.stage === 'striking') {
+      // Not lit yet: start there instead.
+      passage.jump(room);
+      return true;
+    }
+    this.stop();
+    passage.bound = room;
+    this.stage = 'crossing';
+    this.byKey = byKey;
+    this.o.onRoom?.(room);
+    return true;
+  }
+
+  private byKey = false;
+
+  /** Standing still again, on whichever side. */
+  private arrive(): void {
+    const { bound } = this.passage;
+    this.stage = bound === 'album' ? 'reading' : 'waiting';
+    if (!this.byKey) return;
+    // Whoever came with the keyboard goes on with the keyboard.
+    this.byKey = false;
+    this.pending = window.setTimeout(() => (bound === 'album' ? this.album.list.take() : this.panel.names[PLACES.length - 1]!.focus({ preventScroll: true })), 0);
+  }
+
+  private pending = 0;
+
+  /** The video is over, or enough. The projector takes over again where it had stopped. False if nothing was playing. */
+  stop(): boolean {
     const p = this.player;
-    if (!p) return;
+    if (!p) return false;
     const focused = document.activeElement === p.frame;
     this.player = null;
     this.stage = 'waiting';
@@ -571,6 +653,7 @@ export class Screening {
       if (this.leaving === p) this.leaving = null;
     }, 700);
     if (focused) this.panel.picture.focus({ preventScroll: true });
+    return true;
   }
 
   /* -------------------------------------------------------------- housekeeping */
@@ -597,6 +680,7 @@ export class Screening {
     this.pipeline.setSize(pw, ph);
     const before = this.shot;
     this.shot = composeShot(w, h, PLACES.map((p) => p.text));
+    this.album.compose(w, h);
     this.tripod.cut();
     if (this.player) this.fit(this.player);
     if (later && before && (before.aspect !== this.shot.aspect || before.names[0]!.uy !== this.shot.names[0]!.uy)) {
@@ -611,8 +695,10 @@ export class Screening {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     clearTimeout(this.repaint);
+    clearTimeout(this.pending);
     this.abort.abort();
     this.pointer?.dispose();
+    this.album.dispose();
     this.player?.dispose();
     this.leaving?.dispose();
     this.panel.dispose();

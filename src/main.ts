@@ -1,5 +1,6 @@
 import { createEntrance } from './entrance/index.ts';
 import type { EntranceHandle, EntranceOptions, House } from './entrance/index.ts';
+import { Route } from './route.ts';
 import { createScreening, LINKS } from './screening/index.ts';
 import type { ScreeningHandle } from './screening/index.ts';
 
@@ -12,19 +13,20 @@ const calm = flag('calm') ? { reducedMotion: true } : {};
 const seed = byHand ? { seed: Number(params.get('seed') ?? 7) } : {};
 
 let entrance: EntranceHandle;
-let screening: ScreeningHandle | null = null;
+let inside: ScreeningHandle | null = null;
+const route = new Route((room) => void inside?.go(room));
 
-/** Chapter 1. Prepared behind the entrance's back, so that the dark in between stays short. */
+/** Everything behind the door. Prepared while the visitor is still in front of it, so that the dark in between stays short. */
 const prepare = (house: House | null): ScreeningHandle => {
-  if (screening?.fits(house)) return screening;
-  screening?.dispose();
-  return (screening = createScreening(container, house, { links: LINKS, autoplay: !byHand, ...calm, ...seed }));
+  if (inside?.fits(house)) return inside;
+  inside?.dispose();
+  return (inside = createScreening(container, house, { links: LINKS, autoplay: !byHand, onRoom: (room) => route.went(room), ...calm, ...seed }));
 };
 
 const options: EntranceOptions = {
   container,
-  // Whoever is sent a link with #pari wants the film, not the door.
-  skip: flag('pari'),
+  // Whoever is sent a link to the film or to the tracks wants to go there, not stand in front of a door.
+  skip: Route.given || params.has('pari') || params.has('tracks'),
   autoplay: !byHand,
   ...calm,
   ...seed,
@@ -32,7 +34,7 @@ const options: EntranceOptions = {
   onComplete: ({ audio, speakers, takeHouse }) => {
     const house = takeHouse();
     if (!house) entrance.dispose();
-    prepare(house).begin({ audio, speakers, house });
+    prepare(house).begin({ audio, speakers, house, room: params.has('tracks') ? 'album' : route.room });
     dispatchEvent(new CustomEvent('xaos:entered'));
   },
 };
@@ -47,7 +49,7 @@ entrance = createEntrance(options);
 if (import.meta.env.DEV || flag('dev') || byHand) {
   void import('./dev/devtools.ts').then((m) => {
     if (flag('bench')) return m.bench(entrance);
-    m.attach(entrance, () => screening);
+    m.attach(entrance, () => inside);
     return undefined;
   });
 }

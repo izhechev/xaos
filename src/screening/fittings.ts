@@ -1,5 +1,6 @@
 import { Quaternion } from 'three';
 import type { BufferGeometry } from 'three';
+import { buildClutter } from '../album/clutter.ts';
 import { mulberry32, noise2, range } from '../garage/core/random.ts';
 import { G, NIGHT_BULBS, SCREEN } from '../garage/world/layout.ts';
 import { catenary, emergencyLamp, EmitterBuilder, hang, MAT, PropBuilder, V } from '../garage/world/prop-builder.ts';
@@ -55,6 +56,7 @@ export function buildFittings(): { props: BufferGeometry; emitters: BufferGeomet
   b.tube(hang(cable, 150), 0.0105, MAT.rubber, 6);
   b.box(V(4.83, 1.08, row + 0.3), V(0.045, 0.15, 0.1), new Quaternion(), MAT.steel, 0, 0, 0.8);
 
+  buildClutter(b);
   NIGHT_BULBS.forEach((l, i) => emergencyLamp(b, E, l, i));
   return { props: b.build(), emitters: E.build() };
 }
