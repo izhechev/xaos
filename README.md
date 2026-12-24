@@ -39,7 +39,7 @@ Node 22.18 or newer.
 
 ## Online
 
-The site lives at **https://xaos-album.pages.dev**. Cloudflare Pages builds and publishes `main` after every push, so a push is all it takes to change it.
+The site lives at **https://xaos-album.pages.dev**. Cloudflare Pages builds it from `main`. Publishing after every push needs Cloudflare's GitHub app (**Cloudflare Workers and Pages**) to have access to this repository; until it does, a deployment has to be started through Cloudflare.
 
 The build there has one setting of its own, `SITE_URL`, the address of the site. Link previews only accept pictures with a full address, so it adds the canonical address and `preview.jpg` for messengers and social networks. With a domain of its own the site needs the new address in that setting too. The description, the track list for search engines and a text version for browsers without JavaScript are always there.
 
