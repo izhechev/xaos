@@ -124,6 +124,10 @@ export class Screening {
   private readonly panel: Panel;
   private readonly album: Album;
   private readonly passage: Passage;
+  /** The last way through the sheet was taken with the keyboard. */
+  private byKey = false;
+  private rustled = false;
+  private pending = 0;
   private pointer: Pointer | null = null;
   private readonly abort = new AbortController();
   private ground: Ground | null = null;
@@ -623,9 +627,6 @@ export class Screening {
     return true;
   }
 
-  private byKey = false;
-  private rustled = false;
-
   /** Standing still again, on whichever side. */
   private arrive(): void {
     const { bound } = this.passage;
@@ -635,8 +636,6 @@ export class Screening {
     this.byKey = false;
     this.pending = window.setTimeout(() => (bound === 'album' ? this.album.list.take() : this.panel.names[PLACES.length - 1]!.focus({ preventScroll: true })), 0);
   }
-
-  private pending = 0;
 
   /** The video is over, or enough. The projector takes over again where it had stopped. False if nothing was playing. */
   stop(): boolean {

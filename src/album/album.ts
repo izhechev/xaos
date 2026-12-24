@@ -47,8 +47,9 @@ export class Album {
   private readonly blank = new DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
   private paint: CanvasTexture | null = null;
   private readonly abort = new AbortController();
-  /** Where the pointer is, in pixels, and when a finger last said so. */
+  /** Where the pointer is, in pixels, once it has moved in here. When a finger last said so. */
   private pointer: [number, number] | null = null;
+  private listening = false;
   private touched = -1e3;
   private finger = false;
   private down = false;
@@ -82,11 +83,11 @@ export class Album {
     this.list = new List(root, onBack);
     const { signal } = this.abort;
     const move = (e: PointerEvent): void => {
-      const box = root.getBoundingClientRect();
-      this.pointer = [e.clientX - box.left, e.clientY - box.top];
       this.finger = e.pointerType === 'touch';
-      this.touched = this.clock;
       if (this.finger) this.down = e.type !== 'pointerup' && e.type !== 'pointercancel';
+      if (!this.listening) return;
+      const box = root.getBoundingClientRect();
+      this.point(e.clientX - box.left, e.clientY - box.top);
     };
     for (const n of ['pointermove', 'pointerdown', 'pointerup', 'pointercancel'] as const) addEventListener(n, move, { signal, passive: true });
     document.documentElement.addEventListener('pointerleave', () => (this.pointer = null), { signal, passive: true });
@@ -94,6 +95,12 @@ export class Album {
 
   compose(width: number, height: number): void {
     this.shot = composeWall(width, height);
+  }
+
+  /** Somebody takes the torch and points it there. Pixels. */
+  point(x: number, y: number): void {
+    this.pointer = [x, y];
+    this.touched = this.clock;
   }
 
   /** Paints the wall for the shape the page has now. */
@@ -123,6 +130,9 @@ export class Album {
     this.clock += dt;
     const { shot, list, torch, uniforms } = this;
     this.since = f.inside ? this.since + dt : 0;
+    // The click that led here says nothing about where to look. The next movement does.
+    this.listening = f.still;
+    if (!f.still) this.pointer = null;
     const on = f.inside && this.since > (f.calm ? 0.05 : TORCH_ON);
     if (on !== this.wasOn) {
       this.wasOn = on;
@@ -145,7 +155,7 @@ export class Album {
     let to: readonly [number, number];
     let lag = 0.16;
     if (list.focus >= 0) to = this.middleOf(shot.rows[list.focus]!);
-    else if (this.pointer && f.still && (!this.finger || this.clock - this.touched < 3.5)) {
+    else if (this.pointer && (!this.finger || this.clock - this.touched < 3.5)) {
       to = onWall(shot, ...this.pointer);
       lag = this.finger ? 0.24 : 0.13;
     } else if (f.calm) to = [lerp(x0, x1, 0.42), lerp(y0, y1, 0.55)];

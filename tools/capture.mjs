@@ -117,7 +117,7 @@ if (mode === 'stills') {
             until(() => s.album.since > 0);
             wind(time);
             until(() => s.album.since >= Math.max(0, time - 1.2));
-            if (point) s.album.pointer = point;
+            if (point) s.album.point(...point);
             until(() => s.album.since >= time - 1 / 30);
           }
           s.step(1 / 60);
@@ -203,7 +203,7 @@ if (mode === 'stills') {
           album.list.over = i ?? -1;
           if (i === null) return;
           const l = rows[Math.max(0, i)].lines[1];
-          album.pointer = i < 0 ? [width * (portrait ? 0.62 : 0.85), height * (portrait ? 0.68 : 0.62)] : [l.x + l.cap * 5, l.y + l.cap / 2];
+          album.point(...(i < 0 ? [width * (portrait ? 0.62 : 0.85), height * (portrait ? 0.68 : 0.62)] : [l.x + l.cap * 5, l.y + l.cap / 2]));
         });
         await frame(s);
       }
