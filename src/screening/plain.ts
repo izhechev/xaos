@@ -97,6 +97,7 @@ export function createPlain(container: HTMLElement, o: Omit<ScreeningOptions, 's
   const abort = new AbortController();
   addEventListener('resize', fit, { signal: abort.signal });
   addEventListener('keydown', (e) => e.key === 'Escape' && stop(), { signal: abort.signal });
+  panel.element.addEventListener('click', (e) => (e.target as Element).closest('.xaos-name[target]') && player?.pause(), { signal: abort.signal });
 
   return {
     ready,

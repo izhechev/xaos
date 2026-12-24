@@ -139,6 +139,10 @@ export class Player {
     return this.at + (this.state === 'playing' ? Math.min(1.5, gone) * this.rate : this.blind ? gone : 0);
   }
 
+  pause(): void {
+    this.command('pauseVideo');
+  }
+
   dispose(): void {
     clearInterval(this.nudge);
     this.abort.abort();

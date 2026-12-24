@@ -254,6 +254,8 @@ export class Screening {
     }, signal);
     for (const n of ['pointerdown', 'keydown', 'touchend'] as const) addEventListener(n, () => this.o.autoplay !== false && arrival.speakers.wake(), { signal, passive: true });
     root.toggleAttribute('data-inside', true);
+    // Whoever leaves for another site has something else to listen to.
+    this.panel.element.addEventListener('click', (e) => (e.target as Element).closest('.xaos-name[target]') && this.player?.pause(), { signal });
     r.domElement.addEventListener(
       'webglcontextlost',
       (e) => {
