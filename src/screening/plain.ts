@@ -1,13 +1,52 @@
+import './plain.css';
+import { CREDIT, spoken, TRACKS, trackUrl } from '../album/tracks.ts';
+import { lettering } from '../garage/ui/lettering.ts';
 import type { ScreeningHandle } from './index.ts';
+import type { Room } from './passage.ts';
 import { canEmbed, Player } from './player.ts';
 import type { ScreeningOptions, Stage } from './screening.ts';
-import { Panel } from './ui/panel.ts';
+import { inside, Panel } from './ui/panel.ts';
 
-/** The chapter without WebGL: a screen, three names, black. Same links, same player. */
+/** The album as a list on black. Same lettering, same links. */
+function plainList(onBack: () => void): HTMLElement {
+  const root = document.createElement('section');
+  root.className = 'xaos-list';
+  root.setAttribute('aria-label', 'XAOS, the album. Each track opens on Spotify.');
+  const list = document.createElement('ol');
+  TRACKS.forEach((t, i) => {
+    const item = document.createElement('li');
+    const number = lettering(String(i + 1), { tracking: 30 });
+    number.classList.add('small');
+    const a = document.createElement('a');
+    a.href = trackUrl(t);
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.setAttribute('aria-label', spoken(t));
+    a.append(lettering(t.title, { tracking: 44 }));
+    const rest = [t.aside && `(${t.aside})`, t.guests.join(', ').toUpperCase()].filter(Boolean).join('  ');
+    if (rest) {
+      const small = lettering(rest, { tracking: 50 });
+      small.classList.add('small');
+      a.append(small);
+    }
+    item.append(number, a);
+    list.append(item);
+  });
+  const back = inside('#pari', onBack);
+  back.setAttribute('aria-label', 'Back to the video');
+  back.append(lettering('BACK', { brackets: true }));
+  const credit = lettering(`${CREDIT.by.join(', ')}  ${CREDIT.date}`, { tracking: 50 });
+  credit.classList.add('small');
+  root.append(list, back, credit);
+  return root;
+}
+
+/** The rooms without WebGL: a screen, four names, a list, black. One page that scrolls. */
 export function createPlain(container: HTMLElement, o: Omit<ScreeningOptions, 'strip'>): ScreeningHandle {
   const root = document.createElement('div');
-  root.className = 'xaos';
+  root.className = 'xaos xaos-plain';
   container.append(root);
+  const calm = o.reducedMotion ?? matchMedia('(prefers-reduced-motion: reduce)').matches;
   let stage: Stage = 'dark';
   let player: Player | null = null;
   let strike!: () => void;
@@ -24,7 +63,7 @@ export function createPlain(container: HTMLElement, o: Omit<ScreeningOptions, 's
   const play = (): boolean => {
     if (stage !== 'waiting' || !canEmbed()) return false;
     stage = 'watching';
-    const p = new Player(panel.picture.parentElement!, o.links.video, 'Pari, the official video', {
+    const p = new Player(panel.element, o.links.video, 'Pari, the official video', {
       onState: (s) => {
         if (s === 'playing') p.reveal();
         if (s === 'ended') stop();
@@ -43,8 +82,18 @@ export function createPlain(container: HTMLElement, o: Omit<ScreeningOptions, 's
     player.size(w, h);
     player.cover({ x, y, w, h });
   };
-  const panel = new Panel(root, o.links, play, () => undefined);
-  panel.element.classList.add('plain');
+  let room: Room = 'film';
+  const go = (to: Room, _byKey?: boolean, at: ScrollBehavior = calm ? 'instant' : 'smooth'): boolean => {
+    const there = to === 'album' ? list : panel.element;
+    there.scrollIntoView({ behavior: at, block: 'start' });
+    if (to === room) return false;
+    room = to;
+    o.onRoom?.(to);
+    return true;
+  };
+  const panel = new Panel(root, o.links, play, () => void go('album'));
+  const list = plainList(() => void go('film'));
+  root.append(list);
   const abort = new AbortController();
   addEventListener('resize', fit, { signal: abort.signal });
   addEventListener('keydown', (e) => e.key === 'Escape' && stop(), { signal: abort.signal });
@@ -55,16 +104,21 @@ export function createPlain(container: HTMLElement, o: Omit<ScreeningOptions, 's
       return stage;
     },
     fits: (house) => house === null,
-    begin: () => {
+    begin: ({ room: first }) => {
+      if (first === 'album') {
+        room = first;
+        list.scrollIntoView({ behavior: 'instant', block: 'start' });
+      }
       setTimeout(() => {
         stage = 'waiting';
         panel.show(true);
+        root.toggleAttribute('data-live', true);
         strike();
       }, 700);
     },
     play,
     stop,
-    go: () => false,
+    go,
     dispose: () => {
       abort.abort();
       player?.dispose();

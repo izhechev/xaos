@@ -79,7 +79,9 @@ export function composeWall(width: number, height: number): WallShot {
   const stacked = portrait || low;
   const columns = low ? 2 : 1;
   const per = Math.ceil(TRACKS.length / columns);
-  const pitch = portrait ? clamp(height * 0.066, 44, 66) : low ? clamp(height * 0.13, 40, 70) : clamp(height * 0.0515, 32, 60);
+  // Rows as high as a fingertip, unless the page is too low for that many of them.
+  const most = (height - 34) / (per + (stacked ? 0.95 : 1.55));
+  const pitch = Math.min(most, portrait ? clamp(height * 0.066, 44, 66) : low ? clamp(height * 0.13, 40, 70) : clamp(height * 0.0515, 32, 60));
 
   const small = (stacked ? 0.18 : 0.285) * pitch;
   let cap = (stacked ? 0.29 : 0.5) * pitch;
@@ -103,7 +105,7 @@ export function composeWall(width: number, height: number): WallShot {
 
   const list = per * pitch;
   const foot = pitch * (stacked ? 0.95 : 1.55);
-  const top = Math.max(portrait ? 26 : 14, (height - list - foot) * (portrait ? 0.46 : 0.47));
+  const top = Math.max(portrait ? 22 : 14, (height - list - foot) * (portrait ? 0.46 : 0.47));
   const block = Math.max(...TRACKS.map((_, i) => wide(i)));
   // Left of the middle: the other side belongs to whoever was here before.
   const left = stacked ? gutter : Math.max(gutter, width * 0.455 - block / 2);
@@ -116,13 +118,13 @@ export function composeWall(width: number, height: number): WallShot {
     const lines: Line[] = [];
     const titleX = x + lead;
     const titleY = stacked ? y + pitch * 0.17 : y + (pitch - cap) / 2;
-    lines.push({ text: number, x: x + digits - across(number, small, 30), y: titleY + cap - small, cap: small, tracking: 30, weight: 13 });
+    lines.push({ text: number, x: x + digits - across(number, small, 30), y: titleY + cap - small, cap: small, tracking: 30, weight: 15 });
     lines.push({ text: t.title, x: titleX, y: titleY, cap, tracking: TRACKING, weight: 12 });
     const aside = t.aside ? `(${t.aside})` : '';
     let end: number;
     if (stacked) {
       const under = [aside, guests(i)].filter(Boolean).join('  ');
-      if (under) lines.push({ text: under, x: titleX, y: titleY + cap + pitch * 0.13, cap: small, tracking: 50, weight: 12 });
+      if (under) lines.push({ text: under, x: titleX, y: titleY + cap + pitch * 0.13, cap: small, tracking: 50, weight: 14.5 });
       end = titleX + Math.max(across(t.title, cap), across(under || 'I', small, 50));
     } else {
       end = titleX + across(t.title, cap);
@@ -132,11 +134,11 @@ export function composeWall(width: number, height: number): WallShot {
       }
       const g = guests(i);
       if (g) {
-        lines.push({ text: g, x: end + gap, y: titleY + cap - small, cap: small, tracking: 50, weight: 12 });
+        lines.push({ text: g, x: end + gap, y: titleY + cap - small, cap: small, tracking: 50, weight: 14.5 });
         end += gap + across(g, small, 50);
       }
       // Where a click would lead. Nobody has to know before they ask. Far enough away not to pass for another guest.
-      lines.push({ text: 'SPOTIFY', x: end + cap * 3.4, y: titleY + cap - small, cap: small, tracking: 50, weight: 12, shy: true });
+      lines.push({ text: 'SPOTIFY', x: end + cap * 3.4, y: titleY + cap - small, cap: small, tracking: 50, weight: 14.5, shy: true });
       end += cap * 3.4 + across('SPOTIFY', small, 50);
     }
     return { x: x - cap * 0.6, y, w: stacked ? room + cap * 1.2 : end - x + cap * 1.4, h: pitch, lines };
@@ -149,12 +151,13 @@ export function composeWall(width: number, height: number): WallShot {
   const backW = across(back, backCap, 58);
   const backX = portrait ? width - gutter - backW : low ? width - gutter - backW : left + lead;
   const backLine: Line = { text: back, x: backX, y: base - backCap / 2, cap: backCap, tracking: 58, weight: 9.5 };
-  rows.push({ x: backX - backCap, y: base - Math.max(24, pitch / 2), w: backW + backCap * 2, h: Math.max(48, pitch), lines: [backLine] });
+  const from = Math.max(top + list, base - 28);
+  rows.push({ x: backX - backCap, y: from, w: backW + backCap * 2, h: Math.min(height, base + 28) - from, lines: [backLine] });
   const credit = CREDIT.by.join(', ');
   const cx = stacked ? left + lead : backX + backW + cap * 3.2;
   const notes: Line[] = [
-    { text: credit, x: cx, y: stacked ? base - small * 1.35 : base - small / 2, cap: small, tracking: 50, weight: 12 },
-    { text: CREDIT.date, x: stacked ? cx : cx + across(credit, small, 50) + gap, y: stacked ? base + small * 0.55 : base - small / 2, cap: small, tracking: 50, weight: 12 },
+    { text: credit, x: cx, y: stacked ? base - small * 1.35 : base - small / 2, cap: small, tracking: 50, weight: 14.5 },
+    { text: CREDIT.date, x: stacked ? cx : cx + across(credit, small, 50) + gap, y: stacked ? base + small * 0.55 : base - small / 2, cap: small, tracking: 50, weight: 14.5 },
   ];
 
   /* The wall is five metres high. The list takes most of it and leaves a strip of floor to stand on. */

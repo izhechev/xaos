@@ -28,8 +28,12 @@ export class Film {
     [0, 0, 0],
   ];
 
+  private readonly pixels: Uint8ClampedArray | Uint8Array;
+
   /** pixels: the decoded strip, RGBA. */
-  constructor(private readonly pixels: Uint8ClampedArray | Uint8Array) {}
+  constructor(pixels: Uint8ClampedArray | Uint8Array) {
+    this.pixels = pixels;
+  }
 
   static async load(url: string): Promise<Film> {
     const img = new Image();

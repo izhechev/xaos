@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, LinearFilte
 import type { RawShaderMaterial } from 'three';
 import { rawMaterial } from '../garage/core/gpu.ts';
 import type { Uniforms } from '../garage/core/gpu.ts';
-import { fbm2, noise2, smoothstep } from '../garage/core/random.ts';
+import { fbm2, noise2 } from '../garage/core/random.ts';
 import { LIT_FRAG, LIT_VERT, passUniform } from '../garage/glsl/lit.ts';
 import type { SharedUniforms } from '../garage/glsl/lit.ts';
 import { setLine } from '../garage/ui/glyphs.ts';
@@ -242,6 +242,3 @@ export class Sheet {
 
 /** Where the title and its brackets reach to on the sheet, for whoever has to click on it: half width, half height. */
 export const titleReach = new Vector4(TITLE.hw, TITLE.hh, 0, 0);
-
-/** The film finds its place in the gate: slips past, slower and slower, then holds. Frames left to go, t from 0 to 1. */
-export const settle = (t: number): number => (t >= 1 ? 0 : -2.35 * Math.pow(1 - t, 2.4) * (1 - smoothstep(0.92, 1, t)));

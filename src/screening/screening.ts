@@ -83,7 +83,7 @@ const FALLOFF = 0.95;
 /** The garage gets more of the light than it is owed: next to a bright picture it would sink into black. */
 const ROOM = 3.8;
 /** At the wall there is only what comes through the cloth, and eyes that have had time. */
-const BACKLIGHT = 12;
+const BACKLIGHT = 10.5;
 /** Nobody can see what is behind the camera. */
 const BEHIND = -23.5;
 /** A lamp of the old circuit, on the end wall. It would hang in the middle of the list. */

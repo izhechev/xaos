@@ -1,0 +1,126 @@
+/* Without WebGL: the same words, no garage. One page that scrolls. */
+.xaos.xaos-plain {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  opacity: 0;
+  transition: opacity 1.6s ease-in;
+}
+
+.xaos.xaos-plain[data-live] {
+  opacity: 1;
+}
+
+.xaos.xaos-plain svg {
+  display: block;
+  height: clamp(17px, 1.05vw + 8px, 26px);
+  width: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 7.4;
+  stroke-linejoin: miter;
+  overflow: visible;
+}
+
+.xaos-plain a {
+  color: rgb(222 230 224);
+}
+
+.xaos-plain a:is(:hover, :focus-visible) {
+  color: #fff;
+}
+
+.xaos-plain .xaos-screening {
+  position: relative;
+  inset: auto;
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 24px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(36px, 7vh, 84px);
+}
+
+.xaos-plain .xaos-screening a {
+  position: relative;
+}
+
+.xaos-plain .xaos-picture {
+  width: min(88vw, calc(62vh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(120% 130% at 50% 45%, rgb(74 66 58), rgb(30 27 25) 62%, rgb(14 13 13));
+  box-shadow: 0 0 120px rgb(120 104 88 / 0.22);
+}
+
+.xaos-plain nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px clamp(28px, 5vw, 96px);
+}
+
+.xaos-plain .xaos-name {
+  padding: 18px 10px;
+}
+
+.xaos-list {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 9vh max(24px, 18vw) 11vh;
+  color: rgb(222 230 224);
+}
+
+.xaos-list ol {
+  margin: 0 0 40px;
+  padding: 0;
+  list-style: none;
+}
+
+.xaos-list li a,
+.xaos-list > a {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 22px;
+  width: fit-content;
+  padding: 13px 0;
+}
+
+.xaos.xaos-plain svg.small {
+  height: clamp(12px, 0.5vw + 6px, 15px);
+  opacity: 0.86;
+}
+
+/* The numbers stand in a column of their own. */
+.xaos-list li {
+  display: grid;
+  grid-template-columns: 34px 1fr;
+  align-items: baseline;
+}
+
+.xaos.xaos-plain li > svg.small {
+  justify-self: end;
+  margin-right: 14px;
+}
+
+.xaos-list a:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 6px;
+}
+
+@media (max-aspect-ratio: 82/100) {
+  .xaos-plain nav {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xaos.xaos-plain {
+    transition-duration: 0.01s;
+  }
+}

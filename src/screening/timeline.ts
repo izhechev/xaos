@@ -1,5 +1,4 @@
 import { clamp01, lerp, noise1, smoothstep } from '../garage/core/random.ts';
-import { settle } from './sheet.ts';
 
 /**
  * How the film gets going. Pure functions of time, like the entrance's, so a test can
@@ -29,6 +28,9 @@ export interface Strike {
   /** 0..1 along the last steps towards the sheet. */
   walk: number;
 }
+
+/** The film finds its place in the gate: slips past, slower and slower, then holds. Frames left to go, t from 0 to 1. */
+export const settle = (t: number): number => (t >= 1 ? 0 : -2.35 * Math.pow(1 - t, 2.4) * (1 - smoothstep(0.92, 1, t)));
 
 const ease = (t: number): number => {
   const x = clamp01(t);

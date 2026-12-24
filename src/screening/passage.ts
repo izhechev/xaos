@@ -17,8 +17,11 @@ export class Passage {
   /** 0 in front of the sheet, 1 at the wall. The cloth is halfway. */
   at = 0;
   bound: Room = 'film';
+  private readonly calm: boolean;
 
-  constructor(private readonly calm: boolean) {}
+  constructor(calm: boolean) {
+    this.calm = calm;
+  }
 
   get behind(): boolean {
     return this.at >= 0.5;

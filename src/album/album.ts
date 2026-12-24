@@ -20,7 +20,7 @@ const LOOK = 3.4;
 /** Candela, more or less. */
 const STRENGTH = 78;
 /** What the paint gives back of its own accord. */
-const REST = 0.115;
+const REST = 0.225;
 
 export interface AlbumFrame {
   /** Seconds, slower with reduced motion. */

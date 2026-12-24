@@ -15,15 +15,15 @@ export function watchSteps(step: (to: 1 | -1, byKey: boolean) => void, signal: A
       const pause = e.timeStamp - last;
       last = e.timeStamp;
       // A trackpad keeps rolling long after the fingers have left it. One roll, one step.
-      if (pause > 180) {
-        spent = false;
-        turned = 0;
-      }
+      if (pause > 180) spent = false;
+      if (pause > 600) turned = 0;
       if (spent) return;
       turned += e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY;
       if (Math.abs(turned) < 60) return;
       spent = true;
-      step(turned > 0 ? 1 : -1, false);
+      const on = turned > 0;
+      turned = 0;
+      step(on ? 1 : -1, false);
     },
     o,
   );
