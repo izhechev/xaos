@@ -469,7 +469,7 @@ export class Screening {
     u['uSoft']!.value = Math.max(0.0012, (s?.soft ?? 0.1) * (1 - this.hover) + loose * 0.011 * this.breath * (1 - this.hover));
     u['uOpen']!.value = 0.17 * this.hover;
     // The words have to stand out from a white frame too, even one that comes while the eye is wide open.
-    u['uVeil']!.value = 0.028 / this.iris;
+    u['uVeil']!.value = 0.023 / this.iris;
     u['uClean']!.value = follow(u['uClean']!.value as number, watching ? 1 : 0, dt, { up: 0.3, down: 0.5 });
     (u['uWeave']!.value as Vector2).set(loose * 0.0026 * noise1(fr * 0.7, 81), loose * 0.0034 * noise1(fr * 0.83, 82));
 

@@ -147,7 +147,8 @@ export const BULBS: readonly Bulb[] = [
 /** The ones still burning when the film runs. As many as above: the shaders count on it. */
 export const NIGHT_BULBS: readonly Bulb[] = [
   { group: CIRCUIT.EMERGENCY, p: new Vector3(-9.1, 2.95, -48.7), n: new Vector3(0, 0, 1), power: 9 },
-  { group: CIRCUIT.EMERGENCY, p: new Vector3(4.72, 3.1, -31.5), n: new Vector3(-1, 0, 0), power: 2.2 },
+  // Over the sheet, next to the name: the lamp that says something is running.
+  { group: CIRCUIT.EMERGENCY, p: new Vector3(1.23, 4.7, -38.1), n: new Vector3(0, 0, 1), power: 1.1 },
   { group: CIRCUIT.EMERGENCY, p: new Vector3(17.36, 2.9, -41.2), n: new Vector3(-1, 0, 0), power: 7 },
   // Beside the list on the end wall, hidden by the sheet from the front.
   { group: CIRCUIT.EMERGENCY, p: new Vector3(4.35, 3.66, -48.7), n: new Vector3(0, 0, 1), power: 2.6 },

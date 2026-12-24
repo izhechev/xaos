@@ -143,7 +143,7 @@ void main() {
     if (way.x + way.y + way.z > 0.0) {
       vec2 fan = (p.xy - LENS.xy) / (p.z - LENS.z);
       float comb = textureLod(tFogNoise, vec3(fan * 7.0, uTime * 0.05), 0.0).r * textureLod(tFogNoise, vec3(fan.yx * 23.0, 0.4 + uTime * 0.03), 0.0).r;
-      s += way * (0.25 + 2.6 * comb) * (0.35 + 1.3 * n2) * 0.55;
+      s += way * (0.25 + 2.6 * comb) * (0.35 + 1.3 * n2) * 1.05;
     }
     /* The torch shines away from us, so little of it comes back. */
     s += TORCH_C * torchAt(p) * (0.25 + 1.1 * n2) * 0.15;

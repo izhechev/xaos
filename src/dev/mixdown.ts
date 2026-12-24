@@ -4,8 +4,8 @@ import type { Entrance } from '../entrance/entrance.ts';
 import type { Screening } from '../screening/screening.ts';
 import { ScreeningAudio } from '../screening/sound.ts';
 
-/** Renders the sound of a captured run of the entrance through the real mixer. Returns a WAV as base64. */
-export async function mixdown(e: Entrance, seconds: number): Promise<string> {
+/** Renders the sound of a captured run of the entrance through the real mixer, let go of at that second. Returns a WAV as base64. */
+export async function mixdown(e: Entrance, seconds: number, release?: number): Promise<string> {
   const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
   const audio = new EntranceAudio(ctx, renderBank());
   audio.start(0, 2.5);
@@ -14,6 +14,7 @@ export async function mixdown(e: Entrance, seconds: number): Promise<string> {
     if (c.leave) audio.leave(c.t, false);
     else if (c.event) audio.event(c.event, c.t);
   }
+  if (release !== undefined) audio.release(release, 1.6);
   return wav(await ctx.startRendering());
 }
 
