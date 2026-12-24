@@ -28,11 +28,16 @@ export interface SoundBank {
   projector: Float32Array;
   /** Its mains switch. */
   knife: Float32Array;
+  /** Heavy cotton drawn over the ears. */
+  cloth: Float32Array;
+  /** The slide switch of a torch. */
+  clack: Float32Array;
 }
 
 const len = (s: number): number => Math.floor(s * RATE);
 const TAU = Math.PI * 2;
 
+const sq = (x: number): number => x * x;
 /** One-pole low pass, cutoff in Hz. */
 const pole = (hz: number): number => 1 - Math.exp((-TAU * hz) / RATE);
 
@@ -491,6 +496,46 @@ function knife(r: Rng): Float32Array {
   return o;
 }
 
+/** Walking through a sheet: it drags, flaps once or twice and falls back. */
+function cloth(r: Rng): Float32Array {
+  const n = len(1.1);
+  const o = new Float32Array(n);
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  let p = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE;
+    // Loudest where it is right in front of the face.
+    const over = t < 0.34 ? Math.pow(t / 0.34, 2.2) : Math.exp(-(t - 0.34) / 0.19);
+    const w = r() * 2 - 1;
+    a += pole(520 + 1500 * over) * (w - a);
+    b += pole(190) * (a - b);
+    c += pole(70) * (w - c);
+    p += (TAU * (9 + 8 * over)) / RATE;
+    const flap = 0.6 + 0.4 * Math.sin(p) * Math.sin(p * 0.37 + 1);
+    o[i] = (a - b) * over * flap + c * 1.6 * over + 0.05 * Math.sin(TAU * 58 * t) * Math.exp(-sq((t - 0.36) / 0.09));
+  }
+  normalise(0.7, o);
+  return o;
+}
+
+function clack(r: Rng): Float32Array {
+  const n = len(0.16);
+  const o = new Float32Array(n);
+  const modes = [610, 1470, 2680, 4150].map((hz, i) => new Mode(hz, [0.011, 0.009, 0.006, 0.004][i]!, [0.5, 0.9, 1, 0.6][i]!));
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE;
+    let x = 0;
+    for (const [at, g] of [[0, 0.4], [0.013, 1]] as const) if (t >= at && t < at + 0.004) x += (r() * 2 - 1) * g * Math.exp(-(t - at) / 0.0008);
+    let y = 0;
+    for (const m of modes) y += m.tick(x);
+    o[i] = y;
+  }
+  normalise(0.7, o);
+  return o;
+}
+
 export function renderBank(): SoundBank {
   const r = mulberry32(1989);
   return {
@@ -510,6 +555,8 @@ export function renderBank(): SoundBank {
     rush: rush(r),
     projector: projector(r),
     knife: knife(r),
+    cloth: cloth(r),
+    clack: clack(r),
   };
 }
 

@@ -107,20 +107,21 @@ export class ScreeningAudio extends Mixer {
     this.torch.gain.setTargetAtTime(bays.some(Boolean) ? 0.022 : 0, when, 0.05);
   }
 
-  /** Through the cloth. Behind it the projector is somewhere else, and duller. */
-  pass(when: number, behind: boolean, calm: boolean): void {
+  /** The sheet, just before it is in our face. */
+  brush(when: number, behind: boolean): void {
+    this.play(this.bank.cloth, when, this.master, { gain: 0.3, rate: behind ? 1.1 : 1, wet: 0.12 });
+  }
+
+  /** Through it. On the other side the projector is somewhere else, and duller. */
+  pass(when: number, behind: boolean): void {
     this.veiled = behind;
     this.behind.frequency.setTargetAtTime(behind ? 620 : 3400, when, 0.12);
     this.motor.gain.setTargetAtTime(this.running ? (behind ? 0.12 : 0.17) : 0, when, 0.2);
-    if (calm) return;
-    // Heavy cotton over the ears.
-    this.play(this.bank.inhale, when, this.master, { gain: 0.05, rate: 2.6, wet: 0.2, offset: 0.4 });
-    this.play(this.bank.ticks[2]!, when, this.master, { gain: 0.05, rate: 0.4, wet: 0.5 });
   }
 
   /** The switch of the torch in the visitor's hand. */
   torchSwitch(when: number, on: boolean): void {
-    this.play(this.bank.ticks[on ? 1 : 3]!, when, this.master, { gain: on ? 0.2 : 0.09, pan: 0.25, rate: on ? 1.45 : 1.2, wet: 0.35 });
+    this.play(this.bank.clack, when, this.master, { gain: on ? 0.34 : 0.2, pan: 0.3, rate: on ? 1 : 0.88, wet: 0.3 });
   }
 
   /** The light finds another line of the list. */

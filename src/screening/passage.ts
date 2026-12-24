@@ -9,6 +9,8 @@ export type Room = 'film' | 'album';
 /** Seconds from standing still to the cloth, and from the cloth to standing still again. */
 const TO = 1.5;
 const FROM = 1.7;
+/** Seconds before the cloth touches us that it can be heard. */
+const RUSTLE = 0.34;
 /** With reduced motion nobody walks: the lights go out here and come back there. */
 const BLINK = 0.45;
 
@@ -49,6 +51,11 @@ export class Passage {
       this.at = clamp01(was !== next >= 0.5 ? (ahead ? 0.5 : 0.5 - 1e-6) : next);
     }
     return was !== this.behind;
+  }
+
+  /** On the way in, and close enough to hear it. */
+  get rustling(): boolean {
+    return !this.calm && this.moving && this.behind !== (this.bound === 'album') && this.near > 1 - RUSTLE / TO;
   }
 
   /** 1 light, 0 black. */

@@ -287,7 +287,7 @@ export class Screening {
     a.settle(now);
     if (this.stage === 'watching') a.hush(now, 0.05);
     else if (this.motor) a.start(now);
-    if (this.passage.behind) a.pass(now, true, true);
+    if (this.passage.behind) a.pass(now, true);
     // The door has been ringing out all this time. Let it, then pull its plug.
     const last = this.arrival?.audio;
     if (!last) return;
@@ -392,10 +392,11 @@ export class Screening {
     if (this.stage === 'striking' && s && s.title > 0.4) this.stage = 'crossing';
     if (passage.update(this.stage === 'crossing' ? dt : 0)) {
       this.tripod.cut();
-      this.sound((a, when) => a.pass(when, passage.behind, calm));
+      this.sound((a, when) => a.pass(when, passage.behind));
       // Out of the dark and into the light of the projector: the eye is quicker than the camera here.
       if (!passage.behind) this.iris = Math.min(this.iris, 0.9);
     }
+    if (passage.rustling !== this.rustled && (this.rustled = passage.rustling)) this.sound((a, when) => a.brush(when, passage.behind));
     if (this.stage === 'crossing' && !passage.moving) this.arrive();
     const { behind } = passage;
     const watching = this.stage === 'watching';
@@ -623,6 +624,7 @@ export class Screening {
   }
 
   private byKey = false;
+  private rustled = false;
 
   /** Standing still again, on whichever side. */
   private arrive(): void {
