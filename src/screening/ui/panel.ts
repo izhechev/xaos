@@ -59,7 +59,7 @@ export class Panel {
       if (onPlay(e)) e.preventDefault();
     });
     const nav = document.createElement('nav');
-    nav.setAttribute('aria-label', 'XAOS elsewhere');
+    nav.setAttribute('aria-label', 'XAOS');
     this.names = PLACES.map((p, i) => {
       const attend = (on: boolean): void => void (this.attention.names[i] = on);
       if (p.key) return this.link(links[p.key], p.label, p.text, 'xaos-name', false, attend);
