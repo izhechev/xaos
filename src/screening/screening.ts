@@ -255,7 +255,7 @@ export class Screening {
     for (const n of ['pointerdown', 'keydown', 'touchend'] as const) addEventListener(n, () => this.o.autoplay !== false && arrival.speakers.wake(), { signal, passive: true });
     root.toggleAttribute('data-inside', true);
     // Whoever leaves for another site has something else to listen to.
-    this.panel.element.addEventListener('click', (e) => (e.target as Element).closest('.xaos-name[target]') && this.player?.pause(), { signal });
+    this.panel.element.addEventListener('click', (e) => (e.target as Element).closest('.xaos-name[target]:not(.xaos-play)') && this.player?.pause(), { signal });
     r.domElement.addEventListener(
       'webglcontextlost',
       (e) => {
@@ -411,11 +411,11 @@ export class Screening {
     /* Attention. */
     const { attention } = this.panel;
     this.hover = follow(this.hover, attention.picture && !watching ? 1 : 0, dt, { up: 0.28, down: 0.5 });
-    const bay = this.names['uBay']!.value as { setComponent(i: number, v: number): void };
+    const bay = this.names['uBay']!.value as number[];
     this.over.forEach((v, i) => {
       this.over[i] = follow(v, attention.names[i] ? 1 : 0, dt, { up: 0.07, down: 0.35 });
       const buzz = calm ? 1 : 1 - 0.07 * Math.max(0, noise1(clock * 13, 60 + i));
-      bay.setComponent(i, Math.max(this.over[i]! * buzz, s?.bays[i] ?? 0));
+      bay[i] = Math.max(this.over[i]! * buzz, s?.bays[i] ?? 0);
     });
     if (!watching) {
       const { hover } = this;
@@ -471,7 +471,8 @@ export class Screening {
     const loose = calm || watching ? 0 : 1;
     this.breath = follow(this.breath, noise1(clock * 0.21, 71) > 0.35 ? 1 : 0, dt, { up: 0.8, down: 0.5 });
     u['uClock']!.value = calm ? 0 : clock;
-    u['uTitle']!.value = watching ? follow(u['uTitle']!.value as number, 0, dt, { up: 0.1, down: 0.12 }) : follow(u['uTitle']!.value as number, s?.title ?? 0, dt, { up: 0.12, down: 0.12 });
+    // The sheet carries no words: PLAY PARI is on the floor with the other names.
+    u['uTitle']!.value = 0;
     u['uSoft']!.value = Math.max(0.0012, (s?.soft ?? 0.1) * (1 - this.hover) + loose * 0.011 * this.breath * (1 - this.hover));
     u['uOpen']!.value = 0.17 * this.hover;
     // The words have to stand out from a white frame too, even one that comes while the eye is wide open.
@@ -574,7 +575,7 @@ export class Screening {
       const across = this.rect(x0, 0, mid, x1, 0, mid);
       const deep = this.rect(0, 0, z0, 0, 0, z1);
       // Never smaller than a fingertip.
-      const h = Math.max(deep.h, 56);
+      const h = Math.max(deep.h, 44);
       Panel.place(this.panel.names[i]!, { x: across.x, y: deep.y + deep.h / 2 - h / 2, w: across.w, h });
     });
     this.player?.cover(picture);
@@ -636,7 +637,7 @@ export class Screening {
     if (!this.byKey) return;
     // Whoever came with the keyboard goes on with the keyboard.
     this.byKey = false;
-    this.pending = window.setTimeout(() => (bound === 'album' ? this.album.list.take() : this.panel.names[PLACES.length - 1]!.focus({ preventScroll: true })), 0);
+    this.pending = window.setTimeout(() => (bound === 'album' ? this.album.list.take() : this.panel.names[PLACES.findIndex((p) => p.key === null)]!.focus({ preventScroll: true })), 0);
   }
 
   /** The video is over, or enough. The projector takes over again where it had stopped. False if nothing was playing. */
@@ -655,7 +656,7 @@ export class Screening {
       p.dispose();
       if (this.leaving === p) this.leaving = null;
     }, 700);
-    if (focused) this.panel.picture.focus({ preventScroll: true });
+    if (focused) this.panel.names[PLACES.findIndex((p) => p.key === 'video')]!.focus({ preventScroll: true });
     return true;
   }
 

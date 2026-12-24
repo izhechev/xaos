@@ -29,7 +29,7 @@ export const nameUniforms = {
   /** x0, z0, 1 / width, 1 / depth */
   uNames: { value: new Vector4(0, 0, 1, 1) },
   /** Light over each bay, 0..1. */
-  uBay: { value: new Vector4(0, 0, 0, 0) },
+  uBay: { value: [0, 0, 0, 0, 0] },
   /** Light that comes back out of the glass beads in the paint. */
   uBeads: { value: 0 },
 };
@@ -59,7 +59,7 @@ uniform mat4 viewMatrix;
 #ifdef SCREENING
 uniform sampler2D tNames;
 uniform vec4 uNames;
-uniform vec4 uBay;
+uniform float uBay[5];
 uniform float uBeads;
 #define FLOOR_MAP ${mapGlsl(FLOOR_MAP.SCREEN)}
 #else

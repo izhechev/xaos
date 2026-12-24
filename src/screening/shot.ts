@@ -83,17 +83,22 @@ export function composeShot(width: number, height: number, names: readonly strin
   const cap = portrait ? clamp(width * 0.05, 17, 30) : clamp(9 + width * 0.0092, 17, 34);
   const out: PaintedName[] = [];
   const n = names.length;
-  // On a phone one under the other, clear of the picture above and of the home bar below.
-  const line = (i: number): number => (portrait ? lerp(-0.455, -0.86, i / Math.max(1, n - 1)) : -0.8);
-  const widths = names.map((t) => setLine(t, TRACKING).width);
+  // On a phone one under the other, clear of the picture above and of the home bar below. On a
+  // desk three rows: the first name alone, the last alone, and the others side by side between them.
+  const alone = (i: number): boolean => i === 0 || i === n - 1;
+  const line = (i: number): number => (portrait ? lerp(-0.42, -0.89, i / Math.max(1, n - 1)) : i === 0 ? -0.53 : i === n - 1 ? -0.89 : -0.71);
+  const all = names.map((t) => setLine(t, TRACKING).width);
+  const widths = all.slice(1, -1);
   // Side by side: every name as wide as it is, and the same air between them.
   const air = 1.15 * cap;
   const row = clamp(width * 0.88, 0, height * 2.05);
-  const total = widths.reduce((a, b) => a + b, 0);
-  const squeeze = Math.min(cap / 100, (row - air * (n - 1)) / total);
-  const gap = Math.min((row - total * squeeze) / (n - 1), cap * 7.5);
-  const span = total * squeeze + gap * (n - 1);
-  const middles = widths.map((w, i) => widths.slice(0, i).reduce((a, b) => a + b, 0) * squeeze + gap * i + (w * squeeze) / 2 - span / 2);
+  // As if both outer names were as long as the longer one, so that the middle one can stand in the middle.
+  const centre = widths[1]!;
+  const total = centre + 2 * Math.max(widths[0]!, widths[2]!);
+  const k = widths.length;
+  const squeeze = Math.min(cap / 100, (row - air * (k - 1)) / total);
+  const gap = Math.min((row - total * squeeze) / (k - 1), cap * 7.5);
+  const middles = widths.map((w, i) => (i - 1) * (((centre + w) / 2) * squeeze + gap));
   names.forEach((text, i) => {
     const y = line(i);
     const mid = floorAt(rest, eye, y);
@@ -102,16 +107,16 @@ export function composeShot(width: number, height: number, names: readonly strin
     const at = (h: number): number => SCREEN.z + d - floorAt(rest, eye, h);
     // Pixels per glyph unit: narrower than drawn if they would not all fit.
     const unit = portrait ? cap / 100 : squeeze;
-    const cx = portrait ? 0 : middles[i]! * pixel;
-    const half = portrait ? width * 0.46 * pixel : ((widths[i]! * unit + gap) / 2) * pixel;
+    const cx = portrait || alone(i) ? 0 : middles[i - 1]! * pixel;
+    const half = portrait ? width * 0.46 * pixel : ((all[i]! * unit + gap) / 2) * pixel;
     // Generous to fingers: well over 44 px high.
     const reach = Math.max(cap * 1.55, 33) / height;
     // Rows on a tall page are close together: there the light has to stay in its lane.
-    const glow = portrait ? 0.067 : Math.max(0.13, (cap * 4.2) / height);
-    const pool = [cx - half, cx + half, at(y + glow * (portrait && i === 0 ? 1.5 : 1)), at(Math.max(-0.985, y - glow))] as const;
+    const glow = portrait ? 0.057 : 0.087;
+    const pool = [cx - half, cx + half, at(y + glow * (i === 0 ? 1.5 : 1)), at(Math.max(-0.985, y - glow))] as const;
     const bay = portrait
       ? ([-width * 0.44 * pixel, width * 0.44 * pixel, at(y + reach), at(y - reach)] as const)
-      : ([cx - half, cx + half, at(y + reach * 1.25), at(y - reach * 1.25)] as const);
+      : ([cx - half, cx + half, at(y + reach), at(y - reach)] as const);
     out.push({ text, x: (cx / pixel / width) * 2, y, ux: (unit / width) * 2, uy: (cap / 100 / height) * 2, bay, pool });
   });
   const x0 = Math.min(...out.map((n) => n.pool[0])) - 0.1;

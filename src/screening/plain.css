@@ -66,6 +66,16 @@
   padding: 18px 10px;
 }
 
+/* Side by side: the tracks on a line above, the video's on a line below, Spotify in the middle. */
+@media (min-aspect-ratio: 82/100) {
+  .xaos-plain .xaos-name:first-child,
+  .xaos-plain .xaos-play {
+    flex-basis: 100%;
+    display: flex;
+    justify-content: center;
+  }
+}
+
 .xaos-list {
   box-sizing: border-box;
   min-height: 100%;

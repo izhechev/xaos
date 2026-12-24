@@ -74,6 +74,8 @@ export function createPlain(container: HTMLElement, o: Omit<ScreeningOptions, 's
     fit();
     setTimeout(() => player === p && p.reveal(), 2600);
     panel.element.toggleAttribute('data-playing', true);
+    // The tap was at the bottom of the screen; bring the picture to the eyes.
+    panel.picture.scrollIntoView({ block: 'nearest', behavior: calm ? 'instant' : 'smooth' });
     return true;
   };
   const fit = (): void => {
@@ -97,7 +99,7 @@ export function createPlain(container: HTMLElement, o: Omit<ScreeningOptions, 's
   const abort = new AbortController();
   addEventListener('resize', fit, { signal: abort.signal });
   addEventListener('keydown', (e) => e.key === 'Escape' && stop(), { signal: abort.signal });
-  panel.element.addEventListener('click', (e) => (e.target as Element).closest('.xaos-name[target]') && player?.pause(), { signal: abort.signal });
+  panel.element.addEventListener('click', (e) => (e.target as Element).closest('.xaos-name[target]:not(.xaos-play)') && player?.pause(), { signal: abort.signal });
 
   return {
     ready,

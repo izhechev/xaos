@@ -3,13 +3,17 @@ import { lettering } from '../../garage/ui/lettering.ts';
 import { watchUrl } from '../links.ts';
 import type { Links } from '../links.ts';
 
-/** What is painted on the floor, in this order. */
+/**
+ * What is painted on the floor, from the top down: the tracks, the three places in a row
+ * with Spotify in the middle, and nearest to the visitor the one that plays the video.
+ */
 export const PLACES = [
+  // Brackets, as on everything that happens here and not on another site.
+  { text: '[ TRACKS ]', label: 'The tracks of the album', key: null },
   { text: 'YOUTUBE', label: 'I$KREN on YouTube', key: 'youtube' },
   { text: 'SPOTIFY', label: 'XAOS on Spotify', key: 'spotify' },
   { text: 'APPLE MUSIC', label: 'I$KREN on Apple Music', key: 'appleMusic' },
-  // Brackets, as on everything that happens here and not on another site.
-  { text: '[ TRACKS ]', label: 'The tracks of the album', key: null },
+  { text: '[ PLAY PARI ]', label: 'Play Pari, the official video', key: 'video' },
 ] as const;
 
 /** A link to another room. A plain click walks there; anything else is up to the browser. */
@@ -52,16 +56,27 @@ export class Panel {
     root.className = 'xaos-screening';
     root.setAttribute('aria-label', 'Pari');
     this.element = root;
-    this.picture = this.link(watchUrl(links.video), 'Play Pari, the official video', 'PLAY PARI', 'xaos-picture', true, (on) => (this.attention.picture = on));
-    this.picture.addEventListener('click', (e) => {
+    const play = (e: MouseEvent): void => {
       // A new tab was asked for: that is what the address is there for.
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-      if (onPlay(e)) e.preventDefault();
-    });
+      // Already on the sheet, or going there now.
+      if (root.hasAttribute('data-playing') || onPlay(e)) e.preventDefault();
+    };
+    // The sheet itself still answers to a tap. It says nothing: the words are below.
+    this.picture = this.link(watchUrl(links.video), 'Play Pari, the official video', '', 'xaos-picture', false, (on) => (this.attention.picture = on));
+    this.picture.tabIndex = -1;
+    this.picture.setAttribute('aria-hidden', 'true');
+    this.picture.addEventListener('click', play);
     const nav = document.createElement('nav');
     nav.setAttribute('aria-label', 'XAOS');
     this.names = PLACES.map((p, i) => {
       const attend = (on: boolean): void => void (this.attention.names[i] = on);
+      if (p.key === 'video') {
+        // Pointing at it wakes the sheet as well.
+        const a = this.link(watchUrl(links.video), p.label, p.text, 'xaos-name xaos-play', false, (on) => (this.attention.picture = this.attention.names[i] = on));
+        a.addEventListener('click', play);
+        return a;
+      }
       if (p.key) return this.link(links[p.key], p.label, p.text, 'xaos-name', false, attend);
       const a = inside('#tracks', onOn);
       this.dress(a, p.label, p.text, 'xaos-name', false, attend);
@@ -85,7 +100,7 @@ export class Panel {
   private dress(a: HTMLElement, label: string, text: string, name: string, brackets: boolean, attend: (on: boolean) => void): void {
     a.className = name;
     a.setAttribute('aria-label', label);
-    a.append(lettering(text, { brackets }));
+    if (text) a.append(lettering(text, { brackets }));
     let release = 0;
     const set = (on: boolean): void => {
       clearTimeout(release);

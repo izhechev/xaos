@@ -45,7 +45,7 @@ function texture(c: HTMLCanvasElement, anisotropy: number): CanvasTexture {
 /** Letters as they are painted on roads: far too long up close, upright and even from where they are read. */
 function paintNames(s: Shot, size: number, anisotropy: number): CanvasTexture {
   const [x0, z0, w, d] = s.region;
-  const [c, g] = sheetOf(size, s.portrait ? size : size / 4);
+  const [c, g] = sheetOf(size, s.portrait ? size : size / 2);
   const kx = c.width / w;
   const kz = c.height / d;
   s.names.forEach((n, i) => {
@@ -118,7 +118,8 @@ function paintMarks(s: Shot, footprints: readonly Footprint[], size: number, ani
   g.lineWidth = 0.085;
   g.lineCap = 'butt';
   const bays = s.names.map((n) => n.bay);
-  const edges = s.portrait ? [-1.62, 1.62] : [...bays.map((b) => b[0]), bays[bays.length - 1]![1]];
+  const inRow = bays.slice(1, -1);
+  const edges = s.portrait ? [-1.62, 1.62] : [...inRow.map((b) => b[0]), inRow[inRow.length - 1]![1]];
   for (const x of edges) {
     g.beginPath();
     g.moveTo(x, SCREEN.z + 1.35);

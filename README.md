@@ -3,7 +3,7 @@
 The site for XAOS, the album by I$KREN and O3ONE: **https://xaos-album.pages.dev**. A flooded garage under a panel block at three in the morning, in three rooms:
 
 1. **The door.** The name hangs in the dark as liquid chrome. One control breaks it.
-2. **The film.** Behind the blackout a projector throws the light of the Pari video onto a sheet. PLAY PARI starts the video, and the names of YouTube, Spotify and Apple Music are painted on the floor.
+2. **The film.** Behind the blackout a projector throws the light of the Pari video onto a sheet. The names of YouTube, Spotify and Apple Music are painted on the floor, and below them PLAY PARI, which starts the video on the sheet.
 3. **The wall.** Through the sheet, on the end wall, the eleven tracks in stencil paint. The visitor holds a torch. Every line opens that track on Spotify.
 
 ![The door, seven seconds in](docs/media/desktop-7s.jpg)

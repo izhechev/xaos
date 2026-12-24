@@ -25,7 +25,7 @@ const PAGES = [
   [1920, 1080],
   [2560, 1080],
 ] as const;
-const NAMES = ['YOUTUBE', 'SPOTIFY', 'APPLE MUSIC', '[ TRACKS ]'];
+const NAMES = ['[ TRACKS ]', 'YOUTUBE', 'SPOTIFY', 'APPLE MUSIC', '[ PLAY PARI ]'];
 
 /** WCAG 2.3.1: a flash is a rise and a fall of 10 % or more. Returns the times of the rises. */
 function flashes(v: readonly number[], step: number): number[] {
