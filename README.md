@@ -1,6 +1,6 @@
 # XAOS
 
-The site for XAOS, the album by I$KREN and O3ONE. A flooded garage under a panel block at three in the morning, in three rooms:
+The site for XAOS, the album by I$KREN and O3ONE: **https://xaos-album.pages.dev**. A flooded garage under a panel block at three in the morning, in three rooms:
 
 1. **The door.** The name hangs in the dark as liquid chrome. One control breaks it.
 2. **The film.** Behind the blackout a projector throws the light of the Pari video onto a sheet. PLAY PARI starts the video, and the names of YouTube, Spotify and Apple Music are painted on the floor.
@@ -37,17 +37,17 @@ npm run typecheck
 
 Node 22.18 or newer.
 
-## Put it online
+## Online
 
-`dist/` is plain files. Any static host will do, no server and no settings needed.
+The site lives at **https://xaos-album.pages.dev**. Cloudflare Pages builds and publishes `main` after every push, so a push is all it takes to change it.
 
-Build with the address it will have, because link previews only accept pictures with a full address:
+The build there has one setting of its own, `SITE_URL`, the address of the site. Link previews only accept pictures with a full address, so it adds the canonical address and `preview.jpg` for messengers and social networks. With a domain of its own the site needs the new address in that setting too. The description, the track list for search engines and a text version for browsers without JavaScript are always there.
+
+`dist/` is plain files and works on any other static host as well:
 
 ```sh
 SITE_URL=https://example.com npm run build
 ```
-
-That adds the canonical address and `preview.jpg` for messengers and social networks. The description, the track list for search engines and a text version for browsers without JavaScript are always there.
 
 Nothing is requested from anybody else until the visitor asks for it. PLAY PARI loads YouTube's player from `youtube-nocookie.com`; all other names are ordinary links. Inside another page's frame, where YouTube refuses to play, PLAY PARI opens the video on YouTube instead.
 
