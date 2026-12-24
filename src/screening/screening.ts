@@ -394,8 +394,8 @@ export class Screening {
     }
     // Nobody is watching the film yet, so it may be shown brighter than it is where it is dark.
     const plain = film ? film.thirds.reduce((a, v) => a + 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2], 0) / 3 : 0.2;
-    const lift = clamp(0.15 / (plain + 0.03), 0.45, 2.4) * (1 + 0.35 * this.hover);
-    this.gain = follow(this.gain, watching ? 1 : lift, dt, watching ? { up: 0.5, down: 0.5 } : { up: 1.8, down: 0.5 });
+    const lift = clamp(0.15 / (plain + 0.03), 0.34, 2.4) * (1 + 0.3 * this.hover * smoothstep(0.3, 0.06, plain));
+    this.gain = follow(this.gain, watching ? 1 : lift, dt, watching ? { up: 0.5, down: 0.5 } : { up: 1.8, down: 0.14 });
     const lamp = (s?.lamp ?? 0) * (1 + 0.06 * this.hover);
     // With a video to look at, the garage steps back.
     const room = ROOM * lerp(1, 0.62, this.close);
@@ -414,7 +414,7 @@ export class Screening {
     shared.uGroup.value[2]!.set(...LAMP_RED).multiplyScalar(red);
     /* Eyes get used to the dark, and back. */
     const wide = clamp(Math.pow(0.13 / (mean * lamp + 0.012), 0.45), watching ? 0.5 : 0.75, 2.1);
-    this.iris = this.stage === 'dark' ? 1.7 : follow(this.iris, wide, dt, { up: 1.6, down: 0.7 });
+    this.iris = this.stage === 'dark' ? 1.7 : follow(this.iris, wide, dt, { up: 1.6, down: watching ? 0.7 : 0.3 });
 
     /* The sheet. */
     const u = this.sheet.uniforms;
@@ -425,6 +425,8 @@ export class Screening {
     u['uTitle']!.value = watching ? follow(u['uTitle']!.value as number, 0, dt, { up: 0.1, down: 0.12 }) : follow(u['uTitle']!.value as number, s?.title ?? 0, dt, { up: 0.12, down: 0.12 });
     u['uSoft']!.value = Math.max(0.0012, (s?.soft ?? 0.1) * (1 - this.hover) + loose * 0.011 * this.breath * (1 - this.hover));
     u['uOpen']!.value = 0.17 * this.hover;
+    // The words have to stand out from a white frame too, even one that comes while the eye is wide open.
+    u['uVeil']!.value = 0.028 / this.iris;
     u['uClean']!.value = follow(u['uClean']!.value as number, watching ? 1 : 0, dt, { up: 0.3, down: 0.5 });
     (u['uWeave']!.value as Vector2).set(loose * 0.0026 * noise1(fr * 0.7, 81), loose * 0.0034 * noise1(fr * 0.83, 82));
 
@@ -463,7 +465,7 @@ export class Screening {
     grade.bloom = 0.8 + 0.15 * this.hover;
     grade.grain = running ? 0.6 : 1;
     // The names keep their brightness whatever the eye does.
-    this.names['uBeads']!.value = (0.085 * (s?.beads ?? 0)) / this.iris;
+    this.names['uBeads']!.value = (0.17 * (s?.beads ?? 0)) / this.iris;
 
     if (film) this.picture.render(this.house.renderer, film.shown, { clock: calm ? 0 : clock, gain: this.gain, film: s?.film ?? 0, slip: s?.slip ?? 0, lamp, wear: calm || watching ? 0 : 1 });
     this.panel.show(this.stage === 'waiting' || watching);

@@ -137,13 +137,17 @@ uniform float uTitle;      /* how much of it is there */
 uniform float uSoft;       /* metres it is out of focus by */
 uniform float uOpen;       /* metres the brackets have moved apart */
 uniform float uHinge;
+uniform float uVeil;       /* the most light the film lets through around the title */
 uniform float uClean;      /* 1: nothing but the picture, edge to edge */
 uniform float uClock;
 uniform vec2 uWeave;       /* metres the film has wandered in the gate */
 #define TITLE_H vec2(${TITLE.hw.toFixed(3)}, ${TITLE.hh.toFixed(3)})
 
 float titleAt(vec2 p, float lod) {
-  p.x -= sign(p.x) * uOpen * step(uHinge + uOpen, abs(p.x));
+  /* The strip is cut at the hinges and pulled apart. */
+  float ax = abs(p.x);
+  if (ax > uHinge && ax < uHinge + uOpen) return 0.0;
+  if (ax >= uHinge) p.x -= sign(p.x) * uOpen;
   vec2 q = p / TITLE_H;
   return max(abs(q.x), abs(q.y)) < 1.0 ? textureLod(tTitle, q * 0.5 + 0.5, lod).r : 0.0;
 }
@@ -185,8 +189,9 @@ void main() {
       t += titleAt(g + vec2(cos(a), sin(a)) * r, lod);
     }
     t = t / 12.0 * uTitle;
-    /* Letters scratched out of the film: nothing left to hold the light back. The film around them is a little denser. */
-    pic *= 1.0 - 0.45 * uTitle * exp(-dot(g / vec2(1.75, 0.34), g / vec2(1.75, 0.34)));
+    /* Letters scratched out of the film: nothing left to hold the light back. Around them the film is denser, just enough to read them by. */
+    float dense = (1.0 - smoothstep(0.55, 1.75, length(g / vec2(1.8, 0.46)))) * uTitle;
+    pic *= mix(1.0, min(1.0, uVeil / (luma(pic) + 1e-4)), dense);
     pic += vec3(1.0, 0.985, 0.94) * t * 1.15 * uThrow;
   }
   /* Scratches: two that stay, and specks that live for one frame. */
@@ -220,6 +225,7 @@ export class Sheet {
       uSoft: { value: 0 },
       uOpen: { value: 0 },
       uHinge: { value: t.hinge },
+      uVeil: { value: 0.03 },
       uClean: { value: 0 },
       uClock: { value: 0 },
       uWeave: { value: new Vector2() },

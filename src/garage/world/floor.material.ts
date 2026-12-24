@@ -110,7 +110,9 @@ void main() {
   vec2 nuv = (xz - uNames.xy) * uNames.zw;
   vec2 inside = step(abs(nuv - 0.5), vec2(0.5));
   vec4 names = texture(tNames, nuv) * inside.x * inside.y;
-  float dry = smoothstep(0.30, 0.72, names.b);
+  /* The slab stands a finger higher where the names are, and no edge of a puddle was ever an oval. */
+  float shore = (texture(tNoise, xz * 0.31).y - 0.5) * 0.55 + (texture(tNoise, xz * 1.3 + 0.2).x - 0.5) * 0.30;
+  float dry = smoothstep(0.26, 0.66, names.b + shore * smoothstep(0.02, 0.25, names.b));
 #else
   const float dry = 0.0;
 #endif
